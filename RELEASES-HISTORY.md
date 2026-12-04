@@ -1,7 +1,7 @@
-# 历史版本（4.1.1 – 4.2.7）
+# 历史版本（4.1 – 4.2.7）
 
 > 最新版请到 [Releases](../../releases/latest)；第一次安装用 [v4.2 完整版](../../releases/tag/v4.2)。
-> 本页是 4.2.8 之前的历史版本归档，安装包统一放在 [历史版本 Release](../../releases/tag/release-history)；附件按文件名 01–08 从新到旧排列。
+> 本页是 4.2.8 之前的历史版本归档，安装包统一放在 [历史版本 Release](../../releases/tag/release-history)；附件按文件名 01–09 从新到旧排列。
 
 | 版本 | 日期 | 主要更新 | 安装包 |
 | --- | --- | --- | --- |
@@ -13,6 +13,7 @@
 | 4.2.1 | 2026-10-27 | 新增：更新包后台下载 —— 下载中可以点 × 关掉弹窗继续用软件，进度改显示在左侧版本徽标上（「下载中 NN%」），下完变成红色的「可更新」，再点徽标就是「重启并更新」；改进：下载完成的提示从右下角挪进左侧栏 —— 原来那个位置正好被账号页面盖住，等于看不到 | [06-DoubaoMultiOpen-v4.2.1-core.zip](../../releases/download/release-history/06-DoubaoMultiOpen-v4.2.1-core.zip) |
 | 4.1.2 | 2026-10-24 | - 更新内容：「更新源」现在只填一个网址就行，客户端自动补 /latest.json | [07-DoubaoMultiOpen-v4.1.2-core.zip](../../releases/download/release-history/07-DoubaoMultiOpen-v4.1.2-core.zip) |
 | 4.1.1 | 2026-10-24 | 「关于」窗口新增本项目开源地址（GitHub），并加了「打开项目主页」按钮，点一下直接打开仓库 | [08-DoubaoMultiOpen-v4.1.1-core.zip](../../releases/download/release-history/08-DoubaoMultiOpen-v4.1.1-core.zip) |
+| 4.1 | 2026-10-24 | 修复登录后点「检查更新」弹窗不显示；更新改为增量下载，只替换程序文件 | [09-DoubaoMultiOpen-v4.1-core.zip](../../releases/download/release-history/09-DoubaoMultiOpen-v4.1-core.zip) |
 
 ## v4.2.7
 
@@ -101,3 +102,12 @@
 - 安装包：[08-DoubaoMultiOpen-v4.1.1-core.zip](../../releases/download/release-history/08-DoubaoMultiOpen-v4.1.1-core.zip)（475 KB）
 
 - 「关于」窗口新增本项目开源地址（GitHub），并加了「打开项目主页」按钮，点一下直接打开仓库
+## v4.1
+
+- 发布日期：2026-10-24
+- 安装包：[09-DoubaoMultiOpen-v4.1-core.zip](../../releases/download/release-history/09-DoubaoMultiOpen-v4.1-core.zip)（475 KB）
+
+- 修复账号登录后点「检查更新」弹窗不显示的问题（账号页面是原生视图，会盖住弹窗；现在弹窗打开时自动隐藏视图，关闭后恢复）
+- 更新改为增量下载：只下约 300 KB 的核心包，只替换程序文件，不动 Electron 运行时，账号不用重新登录
+- 发版同时产出完整包（首次安装用）与核心包（自动更新用）
+
