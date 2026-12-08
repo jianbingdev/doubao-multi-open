@@ -24,6 +24,17 @@
 本工具基于 [niulaizhineng/doubao-multi-open](https://github.com/niulaizhineng/doubao-multi-open)（MIT）修改优化，
 原作者 [牛来智能](https://github.com/niulaizhineng)，原版版权声明按 MIT 要求保留在 [LICENSE](LICENSE)。
 
+<div align="center">
+
+### [第一次安装：下载 4.2 完整安装包（143 MB）](https://github.com/jianbingdev/doubao-multi-open/releases/download/v4.2/DoubaoMultiOpen-v4.2-windows-portable.zip)
+
+**这一版只有几百 KB 的核心包，不能直接当首次安装包用。**
+第一次装请先下完整包；已经装过旧版的，在软件里点版本号更新即可，不用下载。
+
+</div>
+
+---
+
 ## 为什么需要它
 
 同一个浏览器开两个豆包标签页，第二个会把第一个的登录顶掉。
