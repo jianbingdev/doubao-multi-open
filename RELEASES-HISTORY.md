@@ -126,3 +126,11 @@
 - 更新改为增量下载：只下约 300 KB 的核心包，只替换程序文件，不动 Electron 运行时，账号不用重新登录
 - 发版同时产出完整包（首次安装用）与核心包（自动更新用）
 
+## v4.2.0 完整版
+
+- 发布日期：2026-10-26
+- 安装包：[DoubaoMultiOpen-v4.2-windows-portable.zip](../../releases/download/release-history/DoubaoMultiOpen-v4.2-windows-portable.zip)（约 144 MB）
+
+- 4.2 完整版，自带 Electron 运行时；第一次安装或想干净重装时用
+- 解压后运行文件夹里的 `启动豆包多开.bat`；已经装过旧版的不用下这个，直接在软件里检查更新即可
+
