@@ -1,10 +1,12 @@
-# 历史版本（4.1 – 4.2.7）
+# 历史版本（4.1 – 4.2.8）
 
-> 最新版请到 [Releases](../../releases/latest)；第一次安装用 [v4.2 完整版](../../releases/tag/v4.2)。
-> 本页是 4.2.8 之前的历史版本归档，安装包统一放在 [历史版本 Release](../../releases/tag/release-history)；附件按文件名 01–09 从新到旧排列。
+> 最新版请到 [Releases](../../releases/latest)（v4.3.0）；第一次安装用 [v4.3.0 完整版](../../releases/download/v4.3.0/DoubaoMultiOpen-v4.3.0-windows-portable.zip)。
+> 本页是 4.3.0 之前的历史版本归档，安装包统一放在 [历史版本 Release](../../releases/tag/release-history)；核心包按文件名 00–09 从新到旧排列，4.2.0 完整版也在该 Release 里。
+> 4.2.9 是开发版，没有单独发布；它的改动已包含在 4.3.0 里。
 
 | 版本 | 日期 | 主要更新 | 安装包 |
 | --- | --- | --- | --- |
+| 4.2.8 | 2026-11-20 | 自动检测更新；搜索浮层自动收起；图片复制批次目录与临时文件清理；空闲账号缓存回收；图片连文字复制；视频生成失败收尾 | [00-DoubaoMultiOpen-v4.2.8-core.zip](../../releases/download/release-history/00-DoubaoMultiOpen-v4.2.8-core.zip) |
 | 4.2.7 | 2026-11-12 | 新增聚合搜索：一次搜所有账号的消息，结果按账号分组；点结果直接切到那个账号、打开那条消息并高亮；搜索历史本地缓存（默认关）：重搜同一个词先显示缓存（标「缓存」），实时搜索继续在后台补新消息，历史秒出、新消息不漏 | [01-DoubaoMultiOpen-v4.2.7-core.zip](../../releases/download/release-history/01-DoubaoMultiOpen-v4.2.7-core.zip) |
 | 4.2.6 | 2026-11-10 | 说明 4.2.5 版本的自动更新有问题（更新完成后不会自动重启，会弹「Windows 找不到文件」），因此发布 4.2.6 覆盖修复包；已装 4.2.5 的用户更新时若仍弹出该提示，手动双击主程序即可，之后恢复正常；新增 设置里可开启「下载改名」：5 种命名格式可选，也能用占位符自定义并实时预览（例如 示例账号-2026.11.10-奶白色钢制衣柜视频制作方案.mp4）；默认关闭，关闭时保持原文件名，不生成任何清单文件 | [02-DoubaoMultiOpen-v4.2.6-core.zip](../../releases/download/release-history/02-DoubaoMultiOpen-v4.2.6-core.zip) |
 | 4.2.4 | 2026-10-31 | 新增 批量发送：同一段话（可带图）一次发给多个账号，可设间隔、可中途停止；新增 生成视频模式：批量发送窗口里多了「生成视频」页，可设画面比例、时长（4-30 秒滑轨）、清晰度，发送时自动拼成「生成视频：你的提示词 / 9:16，15s，720p」 | [03-DoubaoMultiOpen-v4.2.4-core.zip](../../releases/download/release-history/03-DoubaoMultiOpen-v4.2.4-core.zip) |
@@ -14,6 +16,19 @@
 | 4.1.2 | 2026-10-24 | - 更新内容：「更新源」现在只填一个网址就行，客户端自动补 /latest.json | [07-DoubaoMultiOpen-v4.1.2-core.zip](../../releases/download/release-history/07-DoubaoMultiOpen-v4.1.2-core.zip) |
 | 4.1.1 | 2026-10-24 | 「关于」窗口新增本项目开源地址（GitHub），并加了「打开项目主页」按钮，点一下直接打开仓库 | [08-DoubaoMultiOpen-v4.1.1-core.zip](../../releases/download/release-history/08-DoubaoMultiOpen-v4.1.1-core.zip) |
 | 4.1 | 2026-10-24 | 修复登录后点「检查更新」弹窗不显示；更新改为增量下载，只替换程序文件 | [09-DoubaoMultiOpen-v4.1-core.zip](../../releases/download/release-history/09-DoubaoMultiOpen-v4.1-core.zip) |
+| 4.2.0 | 2026-10-26 | 4.2 完整版（含 Electron 运行时），用于第一次安装或干净重装 | [DoubaoMultiOpen-v4.2-windows-portable.zip](../../releases/download/release-history/DoubaoMultiOpen-v4.2-windows-portable.zip) |
+
+## v4.2.8
+
+- 发布日期：2026-11-20
+- 安装包：[00-DoubaoMultiOpen-v4.2.8-core.zip](../../releases/download/release-history/00-DoubaoMultiOpen-v4.2.8-core.zip)（307 KB）
+
+- 自动检测更新：打包版启动 8 秒后检查一次，之后每 6 小时一次；有新版本时只把侧栏版本号变红
+- 搜索浮层自动收起；切号不再被残留的豆包搜索面板挡住
+- 图片复制每批写独立目录，避免上一批被占用导致 EPERM；临时文件按批次自动清理
+- 空闲账号缓存回收更克制：只清空闲 ≥1 小时、2 小时内没清过的账号，切到长时间没用的账号前先唤醒
+- 图片支持连同关联文字一起复制；打开预览/弹窗时复选框自动收起
+- 视频生成失败时侧栏立即停止转圈，不再误标「已完成」
 
 ## v4.2.7
 

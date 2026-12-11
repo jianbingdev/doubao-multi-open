@@ -25,6 +25,10 @@ const clipStore = require('./clip-store');   // 剪贴板临时图片: 批次目
 const genState = require('./gen-state');   // 页面尾部文案判定: 后台任务/完成/失败(嵌进注入脚本)
 const clipClipboard = require('./clip-clipboard');   // 文件+文字混合写剪贴板的 PowerShell 脚本
 const reclaimPlan = require('./reclaim-plan');   // 自动内存回收：只挑长时间没用的账号
+const refreshPlan = require('./refresh-plan');   // 定时刷新：只挑到期且没人用的账号
+const templateStore = require('./template-store');   // 输入框模板库的数据清洗
+const shareLink = require('./share-link');           // 分享链接校验（只允许豆包对话页）
+const localUpdate = require('./local-update');       // 手动更新包：版本判定 + PowerShell 脚本
 
 // v3.0.12: 打包成便携版后没有 bat 帮忙传参数, 而部分机器的 GPU 进程沙箱会被系统策略拦截
 // (表现为连续报 GPU process isn't usable 然后白屏/闪退)。在这里兜底, 双击 exe 即可启动。
@@ -164,6 +168,36 @@ function readJsonSafe(file, fallback, label) {
 }
 
 const PREFS_FILE = path.join(USER_DIR, 'prefs.json');
+const TEMPLATES_FILE = path.join(USER_DIR, 'templates.json');
+
+function loadTemplates() {
+  return templateStore.sanitizeTemplates(readJsonSafe(TEMPLATES_FILE, [], 'templates'));
+}
+
+function saveTemplates(list) {
+  const clean = templateStore.sanitizeTemplates(list);
+  atomicWriteJson(TEMPLATES_FILE, clean);
+  return clean;
+}
+
+function templatesPayload() {
+  return {
+    ok: true,
+    enabled: prefs.templatesEnabled !== false,
+    templates: loadTemplates()
+  };
+}
+
+function broadcastTemplatesConfig() {
+  for (const [, v] of viewPool) {
+    try {
+      if (v && v.webContents && !v.webContents.isDestroyed()) {
+        v.webContents.send('templates:config-changed');
+      }
+    } catch (e) {}
+  }
+}
+
 function loadPrefs() {
   const v = readJsonSafe(PREFS_FILE, {}, 'prefs');
   return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
@@ -173,7 +207,7 @@ function loadPrefs() {
 // 早期版本把复选框插进图片容器、后来又把浮层做成 width/height:100%，都会触发。
 // 改成 0×0 容器 + 子元素 fixed 定位后，GPU 开着也正常（实测 4/4 张 CDN 图全加载）。
 // 这个开关留着是兜底：万一某些机器上仍有问题，手动设 true 即可退化成软件渲染。
-let prefs = Object.assign({ closeToTray: true, winBounds: null, updateUrl: '', downloadDir: '', compatGpu: false, downloadRename: false, downloadRenameFormat: dlName.DEFAULT_FORMAT, downloadRenameCustom: dlName.DEFAULT_CUSTOM, sidebarWidth: 260, searchCache: false, recentSearches: [] }, loadPrefs());
+let prefs = Object.assign({ closeToTray: true, winBounds: null, updateUrl: '', downloadDir: '', compatGpu: false, downloadRename: false, downloadRenameFormat: dlName.DEFAULT_FORMAT, downloadRenameCustom: dlName.DEFAULT_CUSTOM, templatesEnabled: true, sidebarWidth: 260, searchCache: false, recentSearches: [] }, loadPrefs());
 if (!Array.isArray(prefs.recentSearches)) prefs.recentSearches = [];
 function savePrefs() {
   atomicWriteJson(PREFS_FILE, prefs);
@@ -341,7 +375,6 @@ function ensureSessionHooks(accountId) {
     ses.webRequest.onCompleted({ urls: ['*://*.doubao.com/*'] }, (details) => {
       try {
         if (details.method !== 'GET') return;
-        const pathOnly = details.url.split('?')[0];
         const low = details.url.toLowerCase();
         const interesting = low.indexOf('/user') >= 0 || low.indexOf('userinfo') >= 0 ||
           low.indexOf('user_info') >= 0 || low.indexOf('/account') >= 0 ||
@@ -582,6 +615,16 @@ async function tryAutoRename(accountId, force) {
 // 自动回收只碰“长时间没用”的账号，避免把常用页面的缓存反复清冷（切号卡顿的来源之一）。
 const accountLastActive = new Map();
 const accountLastReclaim = new Map();
+// 定时刷新页面：登录久了豆包会话会“降智”，每 4 小时 reload 一次空闲账号页面。
+// dueAt 是下一次允许刷新的时间；reloadAccountPage/recreateView 会重新计时。
+const pageRefreshDue = new Map();
+const PAGE_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const PAGE_REFRESH_MIN_IDLE_MS = 2 * 60 * 1000;
+
+function schedulePageRefresh(id) {
+  if (!id) return;
+  pageRefreshDue.set(id, Date.now() + PAGE_REFRESH_INTERVAL_MS);
+}
 
 function markBadge(id, st) {
   badges.set(id, st);
@@ -609,6 +652,7 @@ function createViewForAccount(account) {
   view.__retries = 0;
   view.__createdAt = Date.now();   // v3.0.3: 用于过滤加载期的状态跳变
   accountLastActive.set(account.id, Date.now());
+  schedulePageRefresh(account.id);
   const wc = view.webContents;
 
   wc.setUserAgent(CHROME_UA);
@@ -625,6 +669,7 @@ function createViewForAccount(account) {
       optimisticBusy(account.id);
     }
   });
+  installAppShortcuts(wc);
 
   // v4.1: 焦点在账号页面里时, 应用菜单的加速键(Chromium 不转发给视图)按了没反应,
   // 这里把几个和账号无关的全局快捷键自己转一遍, 行为与菜单保持一致
@@ -1471,6 +1516,7 @@ function createMainWindow() {
     }
   });
 
+  installAppShortcuts(mainWindow.webContents);
   mainWindow.once('ready-to-show', () => { mainWindow.show(); });
 
   // 尺寸变化同步给激活视图
@@ -1551,6 +1597,50 @@ function showFeedback() {
   }).catch(() => {});
 }
 
+// 编辑/视图/切换 三个菜单已移除；原先靠菜单注册的 Ctrl+1..9、Ctrl+R、
+// 缩放快捷键改在输入事件里处理，主窗口和每个账号视图各装一份。
+function installAppShortcuts(wc) {
+  if (!wc) return;
+  try {
+    wc.on('before-input-event', (e, input) => {
+      if (input.type !== 'keyDown' || input.alt || input.meta) return;
+      if (input.key === 'F11' && !input.control) {
+        e.preventDefault();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setFullScreen(!mainWindow.isFullScreen());
+        }
+        return;
+      }
+      if (!input.control) return;
+      const k = String(input.key || '').toLowerCase();
+      if (!input.shift && k >= '1' && k <= '9') {
+        e.preventDefault();
+        selectByIndex(Number(k) - 1);
+        return;
+      }
+      if (!input.shift && k === 'r') {
+        e.preventDefault();
+        reloadActiveView();
+        return;
+      }
+      if (input.key === '=' || input.key === '+') {
+        e.preventDefault();
+        zoomActive(+0.5);
+        return;
+      }
+      if (input.key === '-' || input.key === '_') {
+        e.preventDefault();
+        zoomActive(-0.5);
+        return;
+      }
+      if (input.key === '0') {
+        e.preventDefault();
+        zoomActive(0);
+      }
+    });
+  } catch (err) {}
+}
+
 function buildAppMenu() {
   const template = [
     {
@@ -1563,44 +1653,6 @@ function buildAppMenu() {
       ]
     },
     {
-      label: '编辑(&E)',
-      submenu: [
-        { role: 'undo', label: '撤销' },
-        { role: 'redo', label: '重做' },
-        { type: 'separator' },
-        { role: 'cut', label: '剪切' },
-        { role: 'copy', label: '复制' },
-        { role: 'paste', label: '粘贴' },
-        { role: 'selectAll', label: '全选' }
-      ]
-    },
-    {
-      label: '视图(&V)',
-      submenu: [
-        { label: '重新加载当前页', accelerator: 'CmdOrCtrl+R', click: () => reloadActiveView() },
-        { type: 'separator' },
-        { label: '放大', accelerator: 'CmdOrCtrl+=', click: () => zoomActive(+0.5) },
-        { label: '缩小', accelerator: 'CmdOrCtrl+-', click: () => zoomActive(-0.5) },
-        { label: '实际大小', accelerator: 'CmdOrCtrl+0', click: () => zoomActive(0) },
-        { type: 'separator' },
-        { role: 'togglefullscreen', label: '全屏' }
-      ]
-    },
-    {
-      label: '切换(&S)',
-      submenu: (() => {
-        const arr = [];
-        for (let i = 1; i <= 9; i++) {
-          arr.push({
-            label: '第 ' + i + ' 个账号',
-            accelerator: 'CmdOrCtrl+' + i,
-            click: () => selectByIndex(i - 1)
-          });
-        }
-        return arr;
-      })()
-    },
-    {
       label: '批量发送(&B)...',
       click: () => { ShowMain(); pushToRenderer('menu:broadcast'); }
     },
@@ -1608,6 +1660,11 @@ function buildAppMenu() {
       label: '设置(&P)',
       accelerator: 'CmdOrCtrl+,',
       click: () => { ShowMain(); pushToRenderer('menu:settings'); }
+    },
+    {
+      label: '检查更新(&U)',
+      accelerator: 'CmdOrCtrl+U',
+      click: () => { ShowMain(); pushToRenderer('menu:checkUpdate'); }
     },
     {
       label: '帮助(&H)',
@@ -1625,11 +1682,6 @@ function buildAppMenu() {
           click: () => { ShowMain(); pushToRenderer('menu:changelog'); }
         },
         {
-          label: '检查更新',
-          accelerator: 'CmdOrCtrl+U',
-          click: () => { ShowMain(); pushToRenderer('menu:checkUpdate'); }
-        },
-        {
           label: '打开当前账号控制台',
           accelerator: 'CmdOrCtrl+Shift+F12',
           click: () => {
@@ -1642,6 +1694,8 @@ function buildAppMenu() {
             }
           }
         },
+        { type: 'separator' },
+        { label: '反馈方式…', click: () => showFeedback() },
         { type: 'separator' },
         {
           label: '关于', click: () => {
@@ -1666,27 +1720,6 @@ function buildAppMenu() {
                 }
               })
               .catch(() => {});
-          }
-        }
-      ]
-    },
-    {
-      label: '反馈(&G)',
-      submenu: [
-        { label: '反馈方式…', click: () => showFeedback() },
-        { type: 'separator' },
-        {
-          label: '复制邮箱：jianbingdev@163.com',
-          click: () => {
-            try { clipboard.writeText('jianbingdev@163.com'); } catch (e) {}
-            ShowMain();
-            notifyToast('邮箱已复制：jianbingdev@163.com');
-          }
-        },
-        {
-          label: '打开 GitHub Issues',
-          click: () => {
-            try { shell.openExternal('https://github.com/' + GH_REPO + '/issues'); } catch (e) {}
           }
         }
       ]
@@ -2650,6 +2683,7 @@ ipcMain.handle('accounts:list', () => {
         new Date(m.endTime).toLocaleString('zh-CN') + ')');
     }
     return Object.assign({}, a, {
+      active: a.id === activeAccountId,
       badge: a.pending ? 'pending' : (badges.get(a.id) || 'online'),
       done: !!genDone.get(a.id),     // 后台已完成、尚未查看
       busy: !!genBusy.get(a.id),     // 正在生成
@@ -2667,6 +2701,64 @@ ipcMain.handle('accounts:select', (e, id) => {
   // 不等它：切号要跟手；跳转/搜索正在这个账号上跑时该函数会自己跳过。
   closeSearchPanel(id).catch(() => {});
   return true;
+});
+
+// 在当前账号里打开豆包分享链接；分享页出现「和豆包继续聊」时自动点一下。
+// 只允许 doubao.com 的 /thread/ 或 /chat/，避免把带 preload 的视图导航到外部站点。
+const SHARE_CONTINUE_SCRIPT = `(() => {
+  if (window.__dbShareHandled) return 'skip';
+  window.__dbShareHandled = true;
+  const chatReady = () => /^\\/chat\\//.test(location.pathname) && !!document.querySelector('[contenteditable="true"]');
+  let tries = 0;
+  const tick = () => {
+    if (chatReady()) return;
+    const btns = document.querySelectorAll('button,[role="button"]');
+    for (const b of btns) {
+      const t = (b.textContent || '').trim();
+      const r = b.getBoundingClientRect();
+      if (r.width > 0 && /继续聊|继续对话/.test(t)) { b.click(); return; }
+    }
+    tries++;
+    if (tries < 40) setTimeout(tick, 400);
+  };
+  tick();
+  return 'started';
+})()`;
+
+ipcMain.handle('link:open', (e, raw, accountId) => {
+  const parsed = shareLink.normalizeShareLink(raw);
+  if (!parsed.ok) return parsed;
+  const accounts = loadAccounts();
+  const wantId = (typeof accountId === 'string') ? accountId : '';
+  let acc = null;
+  if (wantId) {
+    acc = accounts.find((a) => a.id === wantId) || null;
+    if (!acc) return { ok: false, error: '所选账号不存在，请刷新后再试' };
+  } else if (activeAccountId) {
+    acc = accounts.find((a) => a.id === activeAccountId) || null;
+  }
+  if (!acc) return { ok: false, error: '先在左侧选择一个账号' };
+  // 指定账号和当前激活不一致时先切过去，确保链接真的落在用户选中的账号里。
+  if (acc.id !== activeAccountId) {
+    setActiveAccount(acc.id);
+    log('打开分享链接前切号: ' + acc.label);
+  }
+  const view = viewPool.get(acc.id);
+  if (!view || !view.webContents || view.webContents.isDestroyed()) {
+    return { ok: false, error: '当前账号页面还没准备好，稍后再试' };
+  }
+  const wc = view.webContents;
+  log('打开分享链接: ' + acc.label + ' ' + parsed.url);
+  wc.loadURL(parsed.url)
+    .then(() => wc.executeJavaScript(SHARE_CONTINUE_SCRIPT, true))
+    .then((state) => {
+      if (state === 'started') log('分享页自动继续: ' + acc.label);
+    })
+    .catch((err) => {
+      log('打开分享链接失败: ' + acc.label + ' ' + (err && err.message));
+      notifyToast('打开分享链接失败：' + ((err && err.message) || err));
+    });
+  return { ok: true, account: acc.label, url: parsed.url };
 });
 // ---------- 批量发送（把同一段话发到多个账号）----------
 // ⚠️ 必须逐个切到前台再注入，原因：豆包输入框是 ProseMirror，靠焦点决定是否处理 paste。
@@ -3007,6 +3099,7 @@ async function deleteAccountFull(id) {
   genBusy.delete(id);
   accountLastActive.delete(id);
   accountLastReclaim.delete(id);
+  pageRefreshDue.delete(id);
   genDone.delete(id);
   genSince.delete(id);
   genSeen.delete(id);
@@ -3055,32 +3148,120 @@ function notifyToast(text) {
   try { pushToRenderer('toast', text); } catch (e) {}
 }
 
-function reloadAccountPage(id) {
+function reloadAccountPage(id, silent) {
   const v = viewPool.get(id);
   const acc = loadAccounts().find((a) => a.id === id);
   const label = acc ? acc.label : id;
-  if (!v) { notifyToast('刷新失败：视图不存在'); return; }
+  if (!v) {
+    log('刷新失败(无视图): ' + label);
+    if (!silent) notifyToast('刷新失败：视图不存在');
+    return;
+  }
   const wc = v.webContents;
-  if (!wc || wc.isDestroyed()) { notifyToast('刷新失败：页面已关闭'); return; }
+  if (!wc || wc.isDestroyed()) {
+    log('刷新失败(页面已关闭): ' + label);
+    if (!silent) notifyToast('刷新失败：页面已关闭');
+    return;
+  }
 
+  // 无论手动还是定时，刷新一次就重新计 4 小时，避免检查器每分钟重复刷同一账号
+  schedulePageRefresh(id);
   let done = false;
   const onLoaded = () => {
     if (done) return;
     done = true;
-    notifyToast('已刷新页面：' + label);
-    log('刷新页面完成: ' + label);
+    if (!silent) notifyToast('已刷新页面：' + label);
+    log((silent ? '定时刷新页面' : '刷新页面') + '完成: ' + label);
   };
   try { wc.once('did-finish-load', onLoaded); } catch (e) {}
   try {
     wc.reload();
   } catch (e) {
-    notifyToast('刷新页面失败: ' + e.message);
+    log('刷新页面失败: ' + e.message);
+    if (!silent) notifyToast('刷新页面失败: ' + e.message);
     return;
   }
   // 15 秒还没加载完就不再提示（页面可能卡在加载中）
   setTimeout(() => {
     try { wc.removeListener('did-finish-load', onLoaded); } catch (e) {}
   }, 15000);
+}
+
+// 定时刷新空闲账号页面：登录久了豆包会话容易降智，每 4 小时换一份干净页面。
+// 当前窗口聚焦且停在某个账号上时，视为“正在使用”，不刷它；切走/最小化 2 分钟后补刷。
+// 搜索、跳转、生成、群发进行中的账号也跳过，等下一轮检查。
+// 刷新前检查有没有未发送内容：有文字或待发附件就不刷，等下一轮
+const PAGE_DRAFT_SCRIPT = `(() => {
+  const ed = document.querySelector('[contenteditable="true"]');
+  if (!ed) return { draft: false };
+  const er = ed.getBoundingClientRect();
+  if (!er.width) return { draft: false };
+  if (String(ed.innerText || '').trim()) return { draft: true, reason: 'text' };
+  const near = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.top < er.top + 4 && r.bottom > er.top - 420;
+  };
+  const del = Array.from(document.querySelectorAll('svg[aria-label="delete"]')).some(near);
+  const card = Array.from(document.querySelectorAll('div[class*="card-i_"]'))
+    .some((c) => near(c) && c.querySelector('[data-testid="mdbox_image"],svg[aria-label="delete"]'));
+  return { draft: del || card, reason: del || card ? 'attachment' : '' };
+})()`;
+
+async function pageHasDraft(id) {
+  const view = viewPool.get(id);
+  const wc = view && view.webContents;
+  if (!wc || wc.isDestroyed()) return false;
+  try {
+    const r = await Promise.race([
+      wc.executeJavaScript(PAGE_DRAFT_SCRIPT, true),
+      new Promise((res) => setTimeout(() => res(null), 3000))
+    ]);
+    if (r === null) return true;            // 检查超时：宁可不刷，也不清草稿
+    return !!(r && r.draft);
+  } catch (e) {
+    log('刷新前草稿检查失败(本轮跳过): ' + id + ' ' + e.message);
+    return true;
+  }
+}
+
+function startPageAutoRefresh() {
+  log('定时刷新页面已启用: 每 4 小时刷新空闲账号（使用中/忙碌/有草稿跳过）');
+  setInterval(async () => {
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const focused = mainWindow.isFocused();
+      const accounts = loadAccounts().filter((a) => !a.pending);
+      const entries = [];
+      for (const a of accounts) {
+        const v = viewPool.get(a.id);
+        if (!v || !v.webContents || v.webContents.isDestroyed()) continue;
+        entries.push({
+          id: a.id,
+          dueAt: pageRefreshDue.get(a.id) || 0,
+          inUse: a.id === activeAccountId && focused,
+          busy: !!(accountOp(a.id).active) || !!genBusy.get(a.id) || genTaskWait.has(a.id) ||
+            !!broadcastState.running,
+          lastActiveAt: accountLastActive.get(a.id) || 0
+        });
+      }
+      const due = refreshPlan.planRefresh(entries, {
+        minIdleMs: PAGE_REFRESH_MIN_IDLE_MS,
+        max: 2
+      });
+      for (const id of due) {
+        const acc = accounts.find((a) => a.id === id);
+        if (await pageHasDraft(id)) {
+          pageRefreshDue.set(id, Date.now() + 10 * 60 * 1000);
+          log('定时刷新跳过(有未发送草稿): ' + (acc ? acc.label : id));
+          continue;
+        }
+        log('定时刷新空闲账号页面: ' + (acc ? acc.label : id));
+        reloadAccountPage(id, true);
+      }
+    } catch (e) {
+      log('定时刷新检查失败: ' + e.message);
+    }
+  }, 60 * 1000);
 }
 
 // ---------- 内存回收 ----------
@@ -3212,9 +3393,20 @@ ipcMain.handle('accounts:checkOne', async (e, id) => {
   return applyDetectResult(id, r) || { id, label: '', online: false, missing: true };
 });
 ipcMain.handle('prefs:get', () => prefs);ipcMain.handle('prefs:set', (e, patch) => {
-  prefs = Object.assign(prefs, patch || {});
+  const p = patch || {};
+  prefs = Object.assign(prefs, p);
   savePrefs();
+  if (Object.prototype.hasOwnProperty.call(p, 'templatesEnabled')) broadcastTemplatesConfig();
   return prefs;
+});
+
+// 输入框模板库（全局共用）：设置页保存整份列表，页面按需拉取
+ipcMain.handle('templates:get', () => templatesPayload());
+ipcMain.handle('templates:set', (e, list) => {
+  const saved = saveTemplates(list);
+  log('模板库已保存: ' + saved.length + ' 条');
+  broadcastTemplatesConfig();
+  return { ok: true, templates: saved };
 });
 // 设置弹窗的命名格式下拉: 模板集中放在 download-name.js, 不两边各写一份
 ipcMain.handle('download:formats', () => ({
@@ -3277,6 +3469,10 @@ const APP_VERSION = (() => {
   try { return String(require(path.join(APP_DIR, 'package.json')).version || '0.0.0'); }
   catch (e) { return '0.0.0'; }
 })();
+const APP_PACKAGE_NAME = (() => {
+  try { return String(require(path.join(APP_DIR, 'package.json')).name || ''); }
+  catch (e) { return ''; }
+})();
 // 不再手写版本字符串 —— 4.2.4 就是忘了改这行，把「开发版v4.2.4」带进了发布包。
 // 现在靠 app.isPackaged 运行时判断：打包后显示 v4.2.4，源码里跑才显示「开发版v4.2.4」。
 // 这样发版时只需要改 package.json 一处，也不会再需要打包脚本去删代码。
@@ -3286,7 +3482,7 @@ const UPDATE_DIR = path.join(USER_DIR, '_update');
 const GH_REPO = 'jianbingdev/doubao-multi-open';
 const GH_LATEST = 'https://api.github.com/repos/' + GH_REPO + '/releases/latest';
 
-const updateState = { latest: null, zipFile: null, downloading: false };
+const updateState = { latest: null, zipFile: null, downloading: false, localPackage: null, localApplying: false };
 
 // 就地替换脚本: 等主进程退出 -> 解压 -> robocopy 覆盖(跳过用户数据) -> 重启
 // 只在 applyUpdate 里被写到 _update/apply-update.ps1 再由 powershell 执行。
@@ -3399,18 +3595,7 @@ const UPDATE_SCRIPT = [
   'Write-Log "=== done ==="'
 ].join('\n');
 
-function parseVer(v) {
-  return String(v || '0').replace(/^v/i, '').trim().split(/[.\-+]/)
-    .map(n => parseInt(n, 10) || 0);
-}
-function cmpVer(a, b) {
-  const A = parseVer(a), B = parseVer(b);
-  for (let i = 0; i < 3; i++) {
-    const x = A[i] || 0, y = B[i] || 0;
-    if (x !== y) return x > y ? 1 : -1;
-  }
-  return 0;
-}
+const cmpVer = localUpdate.cmpVer;
 function humanSize(n) {
   n = Number(n) || 0;
   if (n > 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
@@ -3739,6 +3924,193 @@ function waitForFile(file, timeoutMs) {
   });
 }
 
+// 手动更新包：只读检查（不阻塞主进程, 大包解压可能要几秒）
+function runPowerShellScript(scriptPath, timeoutMs) {
+  return new Promise((resolve) => {
+    let child = null;
+    let done = false;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const timer = setTimeout(() => {
+      try { if (child) child.kill(); } catch (e) {}
+      finish({ ok: false, error: '检查更新包超时' });
+    }, timeoutMs);
+    try {
+      child = spawn('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+        { stdio: 'ignore', windowsHide: true });
+    } catch (e) {
+      return finish({ ok: false, error: e.message });
+    }
+    child.on('error', (e) => finish({ ok: false, error: e.message || '无法启动 PowerShell' }));
+    child.on('close', () => finish({ ok: true }));
+  });
+}
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256');
+    const st = fs.createReadStream(file);
+    st.on('data', (c) => h.update(c));
+    st.on('end', () => resolve(h.digest('hex')));
+    st.on('error', reject);
+  });
+}
+
+async function inspectLocalPackage(file) {
+  fs.mkdirSync(UPDATE_DIR, { recursive: true });
+  const cfgPath = path.join(UPDATE_DIR, 'inspect.json');
+  const scriptPath = path.join(UPDATE_DIR, 'inspect-package.ps1');
+  const resultPath = path.join(UPDATE_DIR, 'inspect-result.json');
+  try {
+    fs.writeFileSync(cfgPath, JSON.stringify({ zip: file }), 'utf-8');
+    fs.writeFileSync(scriptPath, '\uFEFF' + localUpdate.INSPECT_SCRIPT, 'utf-8');
+    try { fs.rmSync(resultPath, { force: true }); } catch (e) {}
+    const run = await runPowerShellScript(scriptPath, 120000);
+    if (!fs.existsSync(resultPath)) {
+      return { ok: false, error: run.error || '检查更新包失败(脚本没有返回结果)' };
+    }
+    let d = null;
+    try {
+      // Windows PowerShell 5.1 的 UTF8 会带 BOM，JSON.parse 直接吃会报错。
+      const raw = fs.readFileSync(resultPath, 'utf-8').replace(/^\uFEFF/, '');
+      d = JSON.parse(raw);
+    } catch (e) {}
+    return d || { ok: false, error: '检查结果无法识别' };
+  } finally {
+    for (const p of [cfgPath, scriptPath, resultPath]) {
+      try { fs.rmSync(p, { force: true }); } catch (e) {}
+    }
+  }
+}
+
+async function pickLocalPackage() {
+  if (updateState.downloading) return { ok: false, error: '更新包正在下载，稍后再试' };
+  if (updateState.localApplying) return { ok: false, error: '本地更新正在启动，请稍候' };
+  const parent = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : null;
+  const opt = {
+    title: '选择本地更新包',
+    properties: ['openFile'],
+    filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
+  };
+  const picked = parent ? await dialog.showOpenDialog(parent, opt) : await dialog.showOpenDialog(opt);
+  if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) {
+    return { ok: false, canceled: true };
+  }
+  const file = picked.filePaths[0];
+  let info;
+  try {
+    info = await inspectLocalPackage(file);
+  } catch (e) {
+    return { ok: false, error: '检查更新包失败: ' + (e.message || e) };
+  }
+  if (!info || !info.ok) return { ok: false, error: (info && info.error) || '不是有效的更新包' };
+  if (APP_PACKAGE_NAME && info.name && info.name !== APP_PACKAGE_NAME) {
+    return { ok: false, error: '这不是本程序的更新包（包名 ' + info.name + '）' };
+  }
+  let size = 0, sha256 = '';
+  try { size = fs.statSync(file).size; } catch (e) {}
+  try { sha256 = await sha256File(file); } catch (e) {
+    return { ok: false, error: '读取更新包失败: ' + (e.message || e) };
+  }
+  const rel = localUpdate.classifyLocalUpdate(APP_VERSION, info.version);
+  const kind = info.kind === 'full' ? 'full' : 'core';
+  updateState.localPackage = {
+    file, version: String(info.version), name: info.name || '',
+    kind, size, sha256, relation: rel.relation
+  };
+  log('本地更新包已选择: v' + info.version + ' (' + kind + ', ' + humanSize(size) + ') ' + file);
+  return {
+    ok: true, file, fileName: path.basename(file),
+    version: String(info.version), kind, size,
+    sizeText: humanSize(size), sha256,
+    relation: rel.relation, needsDowngradeConfirm: rel.needsDowngradeConfirm,
+    current: APP_VERSION
+  };
+}
+
+async function applyLocalUpdate(opts) {
+  const p = updateState.localPackage;
+  if (!p) throw new Error('请先选择本地更新包');
+  if (updateState.downloading) throw new Error('更新包正在下载，稍后再试');
+  if (updateState.localApplying) throw new Error('本地更新正在启动，请稍候');
+  // 开发目录就是源码目录, 本地包会直接覆盖它; 只允许在便携版/安装版里用。
+  if (!app.isPackaged) throw new Error('开发版不支持安装本地更新包，请在便携版测试');
+  if (!fs.existsSync(p.file)) {
+    updateState.localPackage = null;
+    throw new Error('本地更新包已被移动或删除，请重新选择');
+  }
+  // 选包时展示过 SHA；安装前再算一次，避免文件在这期间被替换。
+  let nowSha = '';
+  try { nowSha = await sha256File(p.file); }
+  catch (e) { throw new Error('读取更新包失败: ' + (e.message || e)); }
+  if (p.sha256 && nowSha !== p.sha256) {
+    updateState.localPackage = null;
+    throw new Error('更新包内容已变化，请重新选择');
+  }
+  const allowDowngrade = !!(opts && opts.allowDowngrade);
+  if (p.relation === 'older' && !allowDowngrade) {
+    throw new Error('本地包版本低于当前版本，需要先勾选“允许降级安装”');
+  }
+
+  const exe = app.getPath('exe');
+  const installDir = path.dirname(exe);
+  const appResDir = path.join(installDir, 'resources', 'app');
+  if (!fs.existsSync(appResDir)) {
+    throw new Error('找不到 resources\\app，当前安装结构不支持本地更新');
+  }
+
+  fs.mkdirSync(UPDATE_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupDir = path.join(UPDATE_DIR, 'backup', 'app-' + APP_VERSION + '-' + stamp);
+  const scriptPath = path.join(UPDATE_DIR, 'apply-local.ps1');
+  const cfgPath = path.join(UPDATE_DIR, 'local-update.json');
+  const bootFlag = path.join(UPDATE_DIR, 'local-booted.txt');
+  const cfg = {
+    parentPid: process.pid,
+    zip: p.file,
+    mode: p.kind,
+    targetApp: appResDir,
+    installRoot: installDir,
+    exe,
+    launchArgs: '',
+    version: p.version,
+    fromVersion: APP_VERSION,
+    backupDir,
+    logFile: path.join(DATA_DIR, 'update.log')
+  };
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf-8');
+  fs.writeFileSync(scriptPath, '\uFEFF' + localUpdate.APPLY_SCRIPT, 'utf-8');
+  try { fs.rmSync(bootFlag, { force: true }); } catch (e) {}
+
+  updateState.localApplying = true;
+  log('启动本地更新脚本: v' + APP_VERSION + ' → v' + p.version + ' mode=' + p.kind + ' backup=' + backupDir);
+  const launcher = launchUpdateScript(scriptPath);
+  const booted = await waitForFile(bootFlag, 10000);
+  if (!booted) {
+    updateState.localApplying = false;
+    const e = launcher.getError();
+    log('本地更新脚本未能启动' + (e ? ': ' + e.message : ' (10 秒内无响应)'));
+    return {
+      ok: false,
+      error: e
+        ? ('无法启动更新程序: ' + e.message)
+        : '更新程序 10 秒内没有响应(可能被安全软件或系统策略拦截了 PowerShell)。软件未退出, 可稍后重试。'
+    };
+  }
+
+  log('本地更新脚本已启动(local-booted), 准备退出主进程');
+  setTimeout(() => {
+    forceQuitting.value = true;
+    app.quit();
+  }, 500);
+  return { ok: true, backupDir, version: p.version };
+}
+
 // 生成更新脚本并脱离父进程启动, 确认脚本真的起来后才退出应用
 async function applyUpdate() {
   const zip = updateState.zipFile;
@@ -3843,7 +4215,8 @@ function cleanupUpdateDir() {
   try {
     if (!fs.existsSync(UPDATE_DIR)) return;
     for (const f of fs.readdirSync(UPDATE_DIR)) {
-      if (f === 'package.zip' || f === 'manifest.json') continue;
+      // backup 里是本地更新前的旧程序目录，出问题时要靠它回滚，不能清。
+      if (f === 'package.zip' || f === 'manifest.json' || f === 'backup') continue;
       try { fs.rmSync(path.join(UPDATE_DIR, f), { recursive: true, force: true }); } catch (e) {}
     }
   } catch (e) { log('清理更新缓存失败: ' + e.message); }
@@ -3885,6 +4258,13 @@ ipcMain.handle('app:info', () => ({
 ipcMain.handle('update:check', () => checkForUpdate());
 ipcMain.handle('update:download', () => downloadUpdate());
 ipcMain.handle('update:apply', () => applyUpdate());
+ipcMain.handle('update:pickLocal', () => pickLocalPackage());
+ipcMain.handle('update:applyLocal', (e, opts) => applyLocalUpdate(opts));
+ipcMain.handle('update:clearLocal', () => {
+  if (updateState.localApplying) return { ok: false, error: '本地更新正在启动' };
+  updateState.localPackage = null;
+  return { ok: true };
+});
 ipcMain.handle('update:setSource', (e, url) => {
   prefs.updateUrl = normalizeSourceInput(url);
   savePrefs();
@@ -3922,6 +4302,7 @@ app.whenReady().then(() => {
   createMainWindow();
   startKeepAlive();
   startGenWatcher();
+  startPageAutoRefresh();
   setTimeout(bootWarmup, 800);
   setInterval(rebuildTrayMenu, 15000);
 

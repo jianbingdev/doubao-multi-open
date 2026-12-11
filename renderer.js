@@ -1,7 +1,6 @@
 // 渲染进程: 侧栏账号列表 + 状态徽标 + 双击就地改名 + 偏好
 const listEl = document.getElementById('accountList');
 const btnAdd = document.getElementById('btnAdd');
-const btnCheckAll = document.getElementById('btnCheckAll');
 const mainTip = document.getElementById('mainTip');
 const chkTray = document.getElementById('chkTray'); // v4.2 起已挪到设置弹窗(setCloseExit)
 const toastWrap = document.getElementById('toastWrap');
@@ -57,8 +56,8 @@ function render() {
     if (acc.busy) item.dataset.busy = '1';
     if (acc.done) item.dataset.done = '1';
     item.title = managing
-      ? '拖动可调整顺序 · 点击勾选'
-      : 'Ctrl+' + (idx + 1) + ' 可快速切换 · 双击名称改名' + (acc.done ? ' · 该账号对话已完成' : '');
+      ? acc.label + '\n拖动可调整顺序 · 点击勾选'
+      : acc.label + '\nCtrl+' + (idx + 1) + ' 可快速切换 · 双击名称改名' + (acc.done ? ' · 该账号对话已完成' : '');
 
     if (managing) {
       const cb = document.createElement('input');
@@ -151,8 +150,7 @@ function render() {
 }
 
 // ---- 侧栏宽度：拖动调整 + 文案自适应 ----
-// 窄了就换简称，保证文字不被截成半句。
-// 阈值 215：再窄「＋ 添加账号（在右侧页面直接扫码）」和「⟳ 检测账号」就挤了。
+// 顶部两行是固定短文案，窄了只影响标题/图标，不再换整句。
 // 真正把文案写进去（不带过渡）。narrow 是唯一依据，managing 只影响主按钮。
 function writeSidebarText(narrow, tight) {
   narrowNow = narrow;
@@ -172,13 +170,8 @@ function writeSidebarText(narrow, tight) {
       sidebarTitle.textContent = narrow ? TITLE_SHORT : TITLE_FULL;
     }
   }
-  if (btnAdd) {
-    btnAdd.textContent = managing
-      ? (narrow ? '✓ 完成' : '✓ 完成（退出管理）')
-      : (narrow ? '＋ 添加账号' : '＋ 添加账号（在右侧页面直接扫码）');
-  }
-  if (btnCheckAll) btnCheckAll.textContent = narrow ? '⟳ 检测' : '⟳ 检测账号';
-  if (btnSearchText) btnSearchText.textContent = narrow ? '搜索消息' : '搜索所有账号消息';
+  if (btnAdd) btnAdd.textContent = managing ? '✓ 完成' : '＋ 添加账号';
+  if (btnSearchText) btnSearchText.textContent = '搜索消息';
 }
 
 // 跨阈值时别硬切：先淡下去 → 换文案 → 淡回来（CSS 的 .switching-text 负责淡）。
@@ -344,8 +337,9 @@ function setManaging(on) {
   // 关键：不隐藏整行，只把「添加账号」这个整宽主按钮换成「完成」
   // （原来是把添加按钮整行藏掉，管理态少了 40 多像素，页面会往上跳一格）
   if (btnAdd) btnAdd.classList.toggle('is-manage', managing);
+  const actionsEl = document.querySelector('.side-actions');
+  if (actionsEl) actionsEl.classList.toggle('managing', managing);
   applySidebarText(sidebarEl ? sidebarEl.offsetWidth : 260, { instant: true });
-  if (btnCheckAll) btnCheckAll.hidden = managing;
   if (btnManage) btnManage.hidden = managing;
   if (mgrAll) mgrAll.hidden = !managing;
   if (mgrDel) mgrDel.hidden = !managing;
@@ -369,8 +363,14 @@ if (mgrDel) mgrDel.onclick = () => {
   openDeleteConfirm(ids, one ? one.label : '');
 };
 
+function markActiveAccount(id) {
+  // 让 accounts[].active 跟侧栏高亮保持一致，避免分享链接等入口读到旧标记。
+  accounts.forEach((a) => { a.active = a.id === id; });
+}
+
 async function selectAccount(id) {
   currentId = id;
+  markActiveAccount(id);
   await window.api.accountsSelect(id);
   mainTip.style.display = 'none';
   render();
@@ -381,7 +381,7 @@ btnAdd.onclick = async () => {
   btnAdd.disabled = true;
   try {
     const acc = await window.api.accountsAdd();
-    if (acc) { currentId = acc.id; mainTip.style.display = 'none'; }
+    if (acc) { currentId = acc.id; markActiveAccount(acc.id); mainTip.style.display = 'none'; }
   } finally {
     btnAdd.disabled = false;
     await refresh();
@@ -434,7 +434,7 @@ function startInlineEdit(spanEl, acc) {
 }
 
 // ---- 检测账号状态(v3.0.2) ----
-// 单个: 点徽标; 全部: 侧栏「检测账号状态」按钮
+// 单个: 点徽标; 启动/切号时主进程也会自动检测
 async function checkOne(acc, badgeEl) {
   if (badgeEl) { badgeEl.textContent = '检测中'; badgeEl.className = 'badge'; }
   try {
@@ -455,28 +455,6 @@ async function checkOne(acc, badgeEl) {
   }
 }
 
-btnCheckAll.onclick = async () => {
-  const label = btnCheckAll.textContent;
-  btnCheckAll.disabled = true;
-  btnCheckAll.textContent = '检测中…';
-  try {
-    const r = await window.api.accountsCheckAll();
-    await refresh();
-    if (!r || !r.total) {
-      toast('还没有账号可检测。');
-    } else if (r.notOnline === 0) {
-      toast('检测完成：' + r.total + ' 个账号全部在线。');
-    } else {
-      toast('检测完成：共 ' + r.total + ' 个，在线 ' + r.online + ' 个，待登录/掉线 ' + r.notOnline + ' 个。');
-    }
-  } catch (e) {
-    toast('检测失败：' + (e && e.message ? e.message : e));
-  } finally {
-    btnCheckAll.disabled = false;
-    btnCheckAll.textContent = label;
-  }
-};
-
 // ---- 推送事件 ----
 window.api.onAccountReady(() => refresh());
 window.api.onAccountLogout(() => refresh());
@@ -494,6 +472,7 @@ window.api.onBadgeUpdate(() => {
 });
 window.api.onActiveChanged((d) => {
   currentId = d.id;
+  markActiveAccount(d.id);
   mainTip.style.display = 'none';
   render();
 });
@@ -549,12 +528,20 @@ const updSource = document.getElementById('updSource');
 const updSrcBox = document.getElementById('updSrcBox');
 const updSrcInput = document.getElementById('updSrcInput');
 const updSrcSave = document.getElementById('updSrcSave');
+const updLocalPick = document.getElementById('updLocalPick');
+const updLocalBox = document.getElementById('updLocalBox');
+const updLocalMeta = document.getElementById('updLocalMeta');
+const updLocalSha = document.getElementById('updLocalSha');
+const updLocalDownWrap = document.getElementById('updLocalDownWrap');
+const updLocalAllowDown = document.getElementById('updLocalAllowDown');
+const updLocalApply = document.getElementById('updLocalApply');
 
 let appVersion = '';
 let appVersionLabel = '';
 let appPackaged = false;
 let currentUpdateUrl = '';// idle | checking | none | ready | downloading | downloaded | applying
 let updPhase = 'idle';
+let localPkg = null;
 
 // 更新说明来自 Release 正文, 是 Markdown。这里做轻量清洗:
 // 优先只取「本次更新」小节(避免把下载指引、浏览器误报提示一起塞进弹窗),
@@ -656,6 +643,8 @@ function closeUpdateModal() {
   // downloading 阶段允许关: 下载跑在主进程, 关掉弹窗照样下, 进度转到版本徽标上
   updMask.hidden = true;
   setAccountViewVisible(true, 'upd');
+  // 本地包选择只服务本次弹窗; 关掉后不要下次打开还挂在那里。
+  clearLocalPackage(true);
 }
 function openUpdateModal() {
   updMask.hidden = false;
@@ -667,6 +656,131 @@ function openUpdateModal() {
   if (updPhase === 'downloading' || updPhase === 'applying') return;
   runCheck();
 }
+
+// ---- 手动更新包 ----
+function clearLocalPackage(notifyMain) {
+  localPkg = null;
+  updLocalBox.hidden = true;
+  updLocalMeta.className = 'upd-local-meta';
+  updLocalMeta.textContent = '';
+  updLocalSha.textContent = '';
+  updLocalDownWrap.hidden = true;
+  updLocalAllowDown.checked = false;
+  updLocalApply.hidden = true;
+  updLocalApply.disabled = false;
+  updLocalApply.textContent = '安装本地包';
+  const t = updMsgEl.textContent || '';
+  if (/本地包|本地更新|允许降级/.test(t)) updMsg('');
+  if (notifyMain) {
+    try { window.api.updateClearLocal().catch(() => {}); } catch (e) {}
+  }
+}
+
+function renderLocalPackage(r) {
+  updLocalBox.hidden = false;
+  const kindText = r.kind === 'full' ? '完整包' : '核心包';
+  let relText = '';
+  let warn = false;
+  if (r.relation === 'older') {
+    relText = '低于当前版本：v' + r.current + ' → v' + r.version + '（需要勾选允许降级）';
+    warn = true;
+  } else if (r.relation === 'same') {
+    relText = '与当前版本相同：v' + r.version + '（修复重装）';
+  } else {
+    relText = '可升级：v' + r.current + ' → v' + r.version;
+  }
+  updLocalMeta.className = 'upd-local-meta' + (warn ? ' warn' : '');
+  updLocalMeta.textContent = 'v' + r.version + ' · ' + kindText + ' · ' + r.sizeText + '\n' + relText;
+  updLocalSha.textContent = 'SHA-256: ' + r.sha256;
+  updLocalDownWrap.hidden = r.relation !== 'older';
+  updLocalAllowDown.checked = false;
+  updLocalApply.hidden = false;
+  updLocalApply.disabled = false;
+  updLocalApply.textContent = '安装本地包';
+}
+
+async function pickLocalPackage() {
+  if (updPhase === 'downloading' || updPhase === 'applying') {
+    updMsg('更新包正在下载或安装，请稍后再试。', true);
+    return;
+  }
+  updLocalPick.disabled = true;
+  updLocalPick.textContent = '检查中…';
+  try {
+    const r = await window.api.updatePickLocal();
+    if (!r || r.canceled) return;
+    // 检查期间用户已经把更新弹窗关掉: 不要再把选择结果挂回去。
+    if (updMask.hidden) {
+      try { window.api.updateClearLocal(); } catch (e) {}
+      return;
+    }
+    if (!r.ok) {
+      updMsg('本地包：' + (r.error || '选择失败'), true);
+      return;
+    }
+    localPkg = r;
+    renderLocalPackage(r);
+    updMsg('已选择本地更新包，点「安装本地包」继续。');
+  } catch (e) {
+    updMsg('本地包：' + ((e && e.message) ? e.message : String(e)), true);
+  } finally {
+    updLocalPick.disabled = false;
+    updLocalPick.textContent = '选择…';
+  }
+}
+
+async function applyLocalPackage() {
+  const r = localPkg;
+  if (!r) return;
+  if (updPhase === 'downloading' || updPhase === 'applying') {
+    updMsg('更新包正在下载或安装，请稍后再试。', true);
+    return;
+  }
+  if (r.relation === 'older' && !updLocalAllowDown.checked) {
+    updMsg('本地包低于当前版本，请先勾选「允许降级安装」。', true);
+    return;
+  }
+  const ask = r.relation === 'older'
+    ? '确定降级到 v' + r.version + '？\n当前 v' + r.current + ' 会先备份，安装失败会自动恢复。'
+    : (r.relation === 'same'
+      ? '本地包与当前版本相同，将重新安装程序文件。继续？'
+      : '确定用本地包 v' + r.version + ' 更新当前 v' + r.current + '？');
+  if (!confirm(ask)) return;
+
+  const prevPhase = updPhase;
+  const prevActionDisabled = updAction.disabled;
+  const prevCloseDisabled = updClose.disabled;
+  updPhase = 'applying';
+  updClose.disabled = true;
+  updLocalPick.disabled = true;
+  updLocalApply.disabled = true;
+  updAction.disabled = true;
+  updLocalApply.textContent = '正在安装…';
+  updMsg('软件即将关闭并完成本地安装，几秒后会重新打开，请不要手动启动。');
+  try {
+    const res = await window.api.updateApplyLocal({ allowDowngrade: updLocalAllowDown.checked });
+    if (res && res.ok === false) {
+      updPhase = prevPhase;
+      updClose.disabled = prevCloseDisabled;
+      updLocalPick.disabled = false;
+      updLocalApply.disabled = false;
+      updLocalApply.textContent = '重试安装';
+      updAction.disabled = prevActionDisabled;
+      updMsg(res.error || '更新程序未能启动，软件已取消退出。', true);
+    }
+  } catch (e) {
+    updPhase = prevPhase;
+    updClose.disabled = prevCloseDisabled;
+    updLocalPick.disabled = false;
+    updLocalApply.disabled = false;
+    updLocalApply.textContent = '重试安装';
+    updAction.disabled = prevActionDisabled;
+    updMsg('本地更新启动失败：' + ((e && e.message) ? e.message : String(e)), true);
+  }
+}
+
+if (updLocalPick) updLocalPick.onclick = () => pickLocalPackage();
+if (updLocalApply) updLocalApply.onclick = () => applyLocalPackage();
 
 // ---- 设置弹窗(v4.2) ----
 const setMask = document.getElementById('setMask');
@@ -682,6 +796,17 @@ const setRenameFormat = document.getElementById('setRenameFormat');
 const setRenameCustom = document.getElementById('setRenameCustom');
 const setRenamePreview = document.getElementById('setRenamePreview');
 const setWarn = document.getElementById('setWarn');
+const setTplEnabled = document.getElementById('setTplEnabled');
+const setTplList = document.getElementById('setTplList');
+const setTplEditor = document.getElementById('setTplEditor');
+const setTplAdd = document.getElementById('setTplAdd');
+const setTplTitle = document.getElementById('setTplTitle');
+const setTplBody = document.getElementById('setTplBody');
+const setTplCancel = document.getElementById('setTplCancel');
+const setTplSave = document.getElementById('setTplSave');
+
+let tplItems = [];
+let tplEditingId = '';
 
 // 下载命名格式: 下拉的选项来自主进程 download-name.js（IPC download:formats），
 // 这里只做展示层预览, 不重复维护一份模板。
@@ -719,13 +844,102 @@ setDownloadRename.onchange = syncRenameUi;
 setRenameFormat.onchange = renderRenamePreview;
 setRenameCustom.oninput = renderRenamePreview;
 
+// ---- 模板库（全局共用）----
+function renderTplList() {
+  setTplList.innerHTML = '';
+  if (!tplItems.length) {
+    const d = document.createElement('div');
+    d.className = 'tpl-empty';
+    d.textContent = '还没有模板，点右上角「新增模板」添加';
+    setTplList.appendChild(d);
+    return;
+  }
+  for (const item of tplItems) {
+    const row = document.createElement('div');
+    row.className = 'tpl-item';
+    row.dataset.id = item.id;
+    const main = document.createElement('div');
+    main.className = 'tpl-item-main';
+    const title = document.createElement('div');
+    title.className = 'tpl-item-title';
+    title.textContent = item.title || '未命名模板';
+    const preview = document.createElement('div');
+    preview.className = 'tpl-item-preview';
+    preview.textContent = String(item.body || '').replace(/\s+/g, ' ').slice(0, 80);
+    main.appendChild(title);
+    main.appendChild(preview);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'tpl-del';
+    del.textContent = '删除';
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm('删除模板「' + (item.title || '未命名模板') + '」？')) return;
+      tplItems = tplItems.filter((x) => x.id !== item.id);
+      if (tplEditingId === item.id) closeTplEditor();
+      await persistTemplates();
+    };
+    row.appendChild(main);
+    row.appendChild(del);
+    row.onclick = () => openTplEditor(item);
+    setTplList.appendChild(row);
+  }
+}
+
+function openTplEditor(item) {
+  tplEditingId = item ? item.id : '';
+  setTplTitle.value = item ? item.title || '' : '';
+  setTplBody.value = item ? item.body || '' : '';
+  setTplEditor.hidden = false;
+  setTplTitle.focus();
+}
+
+function closeTplEditor() {
+  tplEditingId = '';
+  setTplEditor.hidden = true;
+  setTplTitle.value = '';
+  setTplBody.value = '';
+}
+
+async function persistTemplates() {
+  try {
+    const r = await window.api.templatesSet(tplItems);
+    if (r && Array.isArray(r.templates)) tplItems = r.templates;
+    renderTplList();
+    return true;
+  } catch (e) {
+    toast('模板保存失败：' + (e && e.message ? e.message : e));
+    return false;
+  }
+}
+
+setTplAdd.onclick = () => openTplEditor(null);
+setTplCancel.onclick = () => closeTplEditor();
+setTplSave.onclick = async () => {
+  const title = String(setTplTitle.value || '').trim();
+  const body = String(setTplBody.value || '').trim();
+  if (!body) { toast('模板内容不能为空'); return; }
+  if (tplEditingId) {
+    const item = tplItems.find((x) => x.id === tplEditingId);
+    if (item) { item.title = title || '未命名模板'; item.body = body; }
+  } else {
+    tplItems.push({ id: 'tpl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6), title: title || '未命名模板', body });
+  }
+  if (await persistTemplates()) {
+    closeTplEditor();
+    toast('模板已保存');
+  }
+};
+// 模板开关和其它设置一样，点「保存」后生效，避免同一页两种生效规则。
+
 // warnMsg 传了就在弹窗顶部显示红字(v4.2: 默认下载位置不可用时用)
 async function openSettingsModal(warnMsg) {
   try {
-    const [dir, prefs, fmts] = await Promise.all([
+    const [dir, prefs, fmts, tpl] = await Promise.all([
       window.api.getDownloadDir(),
       window.api.prefsGet(),
-      window.api.downloadFormats ? window.api.downloadFormats().catch(() => null) : null
+      window.api.downloadFormats ? window.api.downloadFormats().catch(() => null) : null,
+      window.api.templatesGet ? window.api.templatesGet().catch(() => null) : null
     ]);
     setDlPath.value = dir.dir || '';
     setDlPath.title = '当前：' + (dir.dir || '（不可用，请手动选择）');
@@ -733,6 +947,10 @@ async function openSettingsModal(warnMsg) {
     // closeToTray === false 才表示"关闭即退出"
     setCloseExit.checked = prefs.closeToTray === false;
     setDownloadRename.checked = prefs.downloadRename === true;
+    setTplEnabled.checked = prefs.templatesEnabled !== false;
+    tplItems = (tpl && Array.isArray(tpl.templates)) ? tpl.templates : [];
+    renderTplList();
+    closeTplEditor();
     if (fmts && Array.isArray(fmts.options)) {
       renameFormats = fmts.options;
       renameDefaultFormat = fmts.defaultFormat || renameDefaultFormat;
@@ -783,6 +1001,8 @@ setReset.onclick = () => {
   setDownloadRename.checked = false;   // 下载改名默认关闭
   setRenameFormat.value = renameDefaultFormat;
   setRenameCustom.value = renameDefaultCustom;
+  setTplEnabled.checked = true;
+  setCloseExit.checked = false;        // 默认关闭时最小化到托盘
   syncRenameUi();
 };
 
@@ -797,16 +1017,114 @@ setSave.onclick = async () => {
       closeToTray: !setCloseExit.checked,   // 勾了"直接退出" => closeToTray=false
       downloadRename: setDownloadRename.checked,
       downloadRenameFormat: setRenameFormat.value,
-      downloadRenameCustom: String(setRenameCustom.value || '').trim()
+      downloadRenameCustom: String(setRenameCustom.value || '').trim(),
+      templatesEnabled: setTplEnabled.checked
     });
     closeSettingsModal();
-    toast(toSave ? ('设置已保存：' + toSave) : '已恢复默认设置（系统「下载」文件夹、下载改名关闭、默认格式）');
+    const allDefault = !toSave && !setDownloadRename.checked && setTplEnabled.checked && !setCloseExit.checked;
+    if (allDefault) toast('已恢复默认设置');
+    else toast(toSave ? ('设置已保存：' + toSave) : '设置已保存');
   } catch (e) {
     toast('保存失败：' + (e && e.message ? e.message : e));
   }
 };
 
 if (window.api.onMenuSettings) window.api.onMenuSettings(() => openSettingsModal());
+
+// Esc 关闭最上层可见弹窗：各弹窗自己没处理时兜底，避免只能去找右上角 ×
+const ESC_MASK_CLOSERS = {
+  updMask: 'updClose', setMask: 'setClose', linkMask: 'linkClose',
+  bcMask: 'bcClose', searchMask: 'searchClose', delMask: 'delClose', logMask: 'logClose'
+};
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const open = Object.keys(ESC_MASK_CLOSERS)
+    .map((id) => document.getElementById(id))
+    .filter((m) => m && !m.hidden);
+  if (!open.length) return;
+  open.sort((a, b) => (parseInt(a.style.zIndex || '200', 10) || 200) - (parseInt(b.style.zIndex || '200', 10) || 200));
+  const btn = document.getElementById(ESC_MASK_CLOSERS[open[open.length - 1].id]);
+  if (btn) { e.preventDefault(); btn.click(); }
+}, true);
+
+// ---- 打开分享链接 ----
+const linkMask = document.getElementById('linkMask');
+const linkInput = document.getElementById('linkInput');
+const linkHint = document.getElementById('linkHint');
+const linkErr = document.getElementById('linkErr');
+const linkGo = document.getElementById('linkGo');
+let linkBusy = false;
+let linkTargetId = '';
+
+function showLinkError(msg) {
+  linkErr.textContent = msg;
+  linkErr.hidden = false;
+}
+
+function closeLinkModal() {
+  linkMask.hidden = true;
+  setAccountViewVisible(true, 'link');
+}
+
+function openLinkModal() {
+  // 以侧栏当前高亮的 currentId 为准；accounts[].active 可能是刷新前的旧标记。
+  const target = (accounts || []).find((a) => a.id === currentId)
+    || (accounts || []).find((a) => a.active) || null;
+  if (!target) { toast('先在左侧选择一个账号'); return; }
+  linkTargetId = target.id;
+  linkInput.value = '';
+  linkErr.hidden = true;
+  linkErr.textContent = '';
+  linkBusy = false;
+  linkGo.disabled = false;
+  linkGo.textContent = '打开';
+  linkHint.textContent = '链接会在「' + target.label + '」里打开；分享页出现「和豆包继续聊」时会自动点一下。';
+  linkMask.hidden = false;
+  raiseMask(linkMask);
+  setAccountViewVisible(false, 'link');
+  try { linkMask.focus({ preventScroll: true }); } catch (e) {}
+  setTimeout(() => {
+    try { linkInput.focus({ preventScroll: true }); linkInput.select(); } catch (e) {}
+  }, 30);
+}
+
+async function submitShareLink() {
+  if (linkBusy) return;
+  const raw = String(linkInput.value || '').trim();
+  if (!raw) {
+    showLinkError('请粘贴豆包分享链接');
+    try { linkInput.focus(); } catch (e) {}
+    return;
+  }
+  linkBusy = true;
+  linkGo.disabled = true;
+  linkGo.textContent = '打开中…';
+  linkErr.hidden = true;
+  try {
+    const r = await window.api.linkOpen(raw, linkTargetId);
+    if (!r || !r.ok) {
+      showLinkError((r && r.error) || '打开失败，请重试');
+      return;
+    }
+    closeLinkModal();
+    toast('已在「' + (r.account || '当前账号') + '」中打开分享链接');
+  } catch (e) {
+    showLinkError('打开失败：' + (e && e.message ? e.message : e));
+  } finally {
+    linkBusy = false;
+    linkGo.disabled = false;
+    linkGo.textContent = '打开';
+  }
+}
+
+document.getElementById('btnLink').onclick = openLinkModal;
+document.getElementById('linkClose').onclick = closeLinkModal;
+document.getElementById('linkCancel').onclick = closeLinkModal;
+linkGo.onclick = () => submitShareLink();
+linkInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); submitShareLink(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeLinkModal(); }
+});
 // 主进程找不到可用下载目录时会推这个, 直接把设置弹出来并红字提示
 if (window.api.onDownloadNoDir) {
   window.api.onDownloadNoDir(() => {
@@ -1067,6 +1385,10 @@ let openDeleteConfirm = () => {};
   let cacheSeed = new Map();   // 本次搜索预读的缓存条目（accountId → items，都带 fromCache）
   let cachePreview = false;    // 当前画面是不是“缓存快速预览”，实时搜索仍会继续
   let recentSearches = [];     // 最近搜索的词（去重、最近在前，最多 12 个）
+  let composing = false;       // 输入法拼音还没上屏：不触发搜索，也不记历史
+  let recentTimer = null;      // 自动搜索后延迟写最近搜索；继续打字就取消
+  let recentPending = '';
+  const RECENT_SETTLE_MS = 1600;
   let lastStats = { total: 0, cacheN: 0, capped: 0, failed: 0 };   // 最近一次 render 的缓存统计
   let lastCacheTotal = 0;        // 缓存总条数（所有关键词，去重后）
   let lastKeywordCacheN = null;  // 当前关键词缓存了多少条（去重后）
@@ -1148,6 +1470,24 @@ let openDeleteConfirm = () => {};
     recentSearches = [k].concat(recentSearches.filter((x) => x !== k)).slice(0, 12);
     saveRecent();
     renderRecent();
+  }
+  function cancelPendingRecent() {
+    if (recentTimer) { clearTimeout(recentTimer); recentTimer = null; }
+    recentPending = '';
+  }
+  // 自动搜索只有“停下来且确实有结果”才写历史；手敲回车/重新加载走 pushRecent。
+  function scheduleRecent(kw, total) {
+    cancelPendingRecent();
+    const k = String(kw || '').trim();
+    if (!k || !(total > 0)) return;
+    recentPending = k;
+    recentTimer = setTimeout(() => {
+      recentTimer = null;
+      if (composing || mask.hidden) return;
+      if (recentPending !== k) return;
+      if (input.value.trim() !== k || lastKw !== k) return;
+      pushRecent(k);
+    }, RECENT_SETTLE_MS);
   }
   if (api.prefsGet) {
     api.prefsGet().then((p) => {
@@ -1245,12 +1585,16 @@ let openDeleteConfirm = () => {};
   }
 
   function open() {
+    composing = false;
     mask.hidden = false;
     raiseMask(mask);
     try { api.uiModal(true, 'search'); } catch (e) {}
     setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 30);
   }
   function close() {
+    clearTimeout(timer);
+    cancelPendingRecent();
+    composing = false;
     mask.hidden = true;
     try { api.uiModal(false, 'search'); } catch (e) {}
   }
@@ -1493,11 +1837,13 @@ let openDeleteConfirm = () => {};
     if (streamRenderTimer) { clearTimeout(streamRenderTimer); streamRenderTimer = null; }
   }
 
-  async function run(rawKw) {
+  async function run(rawKw, record) {
     const raw = String(rawKw == null ? '' : rawKw).trim();
     if (!raw) return;
     const mine = ++seq;
     lastKw = raw;                 // 原词：最近搜索、缓存开关/时间筛选重跑都按它
+    cancelPendingRecent();
+    if (record) pushRecent(raw);  // 只有回车/重新加载才立即记历史
     let plan = [raw];
     try {
       const p = api.searchPlan ? await api.searchPlan(raw) : null;
@@ -1507,7 +1853,6 @@ let openDeleteConfirm = () => {};
     lastSearchKw = plan[0];
     skipAnchor = true;          // 换词了，回到列表顶部，不要沿用上一轮的位置
     try { resEl.scrollTop = 0; } catch (e) {}
-    pushRecent(raw);
     lastKeywordCacheN = null;
     refreshCacheHint();
     flushStreamRender();
@@ -1594,6 +1939,10 @@ let openDeleteConfirm = () => {};
       const note = '已按「' + usedQ + '」搜索';
       metaEl.textContent = metaEl.textContent ? metaEl.textContent + ' · ' + note : note;
     }
+    if (!record) {
+      const total = (finalR.results || []).reduce((s, g) => s + ((g.items || []).length), 0);
+      scheduleRecent(raw, total);
+    }
   }
 
   // 跳转失败的 why 说人话，别直接甩 item-gone 这种词
@@ -1639,22 +1988,54 @@ let openDeleteConfirm = () => {};
     }
   }
 
-  input.addEventListener('input', () => {
+  function scheduleSearch(delay) {
     const kw = input.value.trim();
     clearBtn.hidden = !kw;
     if (reloadBtn) reloadBtn.hidden = !kw;
     clearTimeout(timer);
+    cancelPendingRecent();
     if (!kw) {
       metaEl.textContent = '';
       resEl.innerHTML = '<div class="search-empty">输入关键词，自动搜索所有账号<br>点结果可直接跳到那条消息</div>';
       return;
     }
-    timer = setTimeout(() => run(kw), 320);   // 打字防抖
+    if (composing || mask.hidden) return;
+    timer = setTimeout(() => run(kw), delay == null ? 320 : delay);   // 打字防抖
+  }
+  input.addEventListener('compositionstart', () => {
+    composing = true;
+    clearTimeout(timer);
+    cancelPendingRecent();
+  });
+  input.addEventListener('compositionend', () => {
+    composing = false;
+    scheduleSearch(80);
+  });
+  input.addEventListener('input', () => {
+    if (composing) {
+      // 拼音还没上屏：只更新按钮，不搜索、不记历史
+      const kw = input.value.trim();
+      clearBtn.hidden = !kw;
+      if (reloadBtn) reloadBtn.hidden = !kw;
+      clearTimeout(timer);
+      cancelPendingRecent();
+      return;
+    }
+    scheduleSearch();
   });
 
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    // 输入法还在选字时，回车交给输入法，不能当成搜索提交
+    if (e.key === 'Enter' && !e.isComposing && !composing) {
+      e.preventDefault();
+      const kw = input.value.trim();
+      if (!kw) return;
+      clearTimeout(timer);
+      cancelPendingRecent();
+      run(kw, true);   // 明确提交：立即记入最近搜索
+    }
   });
 
   clearBtn.onclick = () => {
@@ -1674,7 +2055,7 @@ let openDeleteConfirm = () => {};
     reloading = true;
     if (reloadBtn) { reloadBtn.classList.add('loading'); reloadBtn.disabled = true; }
     try {
-      await run(kw);
+      await run(kw, true);
     } finally {
       reloading = false;
       if (reloadBtn) { reloadBtn.classList.remove('loading'); reloadBtn.disabled = false; }
@@ -1793,6 +2174,30 @@ let openDeleteConfirm = () => {};
 
 // ============ 更新日志（只记新增 / 优化 / 修复）============
 const CHANGELOG = [
+  {
+    v: '4.3.0',
+    items: [
+      ['new', '更新页支持手动选择本地更新包：校验包版本和类型，降级需主动勾选；安装前自动备份当前版本，失败会恢复'],
+      ['fix', '最近搜索不再记录输入法拼音和半截词：拼音选字时不触发搜索；自动搜索等结果回来且停下来才写入，回车/重新加载立即记录'],
+      ['fix', '分享链接按侧栏当前选中的账号打开，不再读账号列表里过期的 active 标记；目标账号不存在会明确报错'],
+      ['new', '定时刷新页面：每 4 小时自动刷新空闲账号页面，缓解豆包登录久了“降智”的问题'],
+      ['new', '输入框模板库：点进豆包输入框后左侧出现「模」小图标，选模板直接插到光标/选区；面板里可直接新增、右键删除模板，也可在设置里管理，可一键关闭'],
+      ['new', '发送前图片可拖动换序：按住输入框上方的待发送图片左右拖到目标位置即可调整发送顺序（被移动的图片会重新上传一次）'],
+      ['fix', '图片换序支持「追问」带进来的引用图：先上传再追问的混合情况也能拖动（调整后引用图会作为普通上传图重新添加）'],
+      ['fix', '工作页图片换序：没有文件上传入口时改用粘贴重新添加；并且改为先加新图再删旧图，失败不会丢图'],
+      ['fix', '设置页「恢复默认」现在会重置关闭行为；保存提示按实际状态显示，不再误报“已恢复默认”'],
+      ['imp', '设置项统一为点「保存」生效（模板开关不再即时写盘）；Esc 可关闭所有弹窗；更新说明弹窗加宽到 560'],
+      ['imp', '定时刷新遇到未发送草稿自动跳过；窄侧栏账号名悬停可看全名；图片换序卡片带“拖动调整顺序”提示，并降低流式输出时的扫描开销'],
+      ['imp', '菜单调整：检查更新提到一级菜单；反馈并入帮助且只保留「反馈方式…」，邮箱/Issues 在弹窗里展示，不再重复'],
+      ['new', '侧栏「打开分享链接」：粘贴豆包分享链接，直接在当前账号里打开；分享页出现「和豆包继续聊」会自动点一下'],
+      ['imp', '模板面板改成紧凑单行：宽度收窄、每条一行，一屏能看 8 条左右，不再几条就占满屏幕'],
+      ['imp', '侧栏顶部压缩成两行：搜索消息 / 分享链接并排，添加账号 / 管理并排；隐藏不常用的检测账号；管理态全选/删除在左、完成在右'],
+      ['imp', '设置弹窗改成宽版两栏：下载、关闭行为、模板库分卡片摆放，不再是一条窄长条'],
+      ['imp', '菜单精简：移除用处不大的「编辑 / 视图 / 切换」，Ctrl+1~9 切号、Ctrl+R 刷新和缩放快捷键保留'],
+      ['imp', '正在使用的账号不刷新：窗口聚焦在当前账号时不刷；切走/最小化满 2 分钟后补刷'],
+      ['fix', '搜索、跳转、视频生成、批量发送进行中的账号自动跳过，刷新只挑空闲的']
+    ]
+  },
   {
     v: '4.2.8',
     items: [

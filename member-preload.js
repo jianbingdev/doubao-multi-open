@@ -174,3 +174,102 @@ try {
     __diag('图片选择器读取失败: ' + (e && e.message));
   }
 })();
+
+// ========== 输入框模板库（v4.2.9）==========
+// 页面主世界只负责显示小图标/面板和插入；模板数据由主进程存到 userdata\templates.json。
+(function initTemplatePicker() {
+  const { ipcRenderer } = require('electron');
+  const fs = require('fs');
+  const path = require('path');
+
+  const file = path.join(__dirname, 'template-picker-inject.js');
+  if (!fs.existsSync(file)) {
+    __diag('模板库: 找不到 template-picker-inject.js, 跳过');
+    return;
+  }
+
+  const parsed = (raw) => {
+    if (typeof raw !== 'string') return raw;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  };
+  const postConfig = (r) => {
+    window.postMessage(JSON.stringify({
+      __dbTplConfig: true,
+      enabled: !!(r && r.enabled !== false),
+      templates: (r && Array.isArray(r.templates)) ? r.templates : []
+    }), '*');
+  };
+  const fetchConfig = () => {
+    ipcRenderer.invoke('templates:get')
+      .then(postConfig)
+      .catch((e) => __diag('模板库配置获取失败: ' + (e && e.message)));
+  };
+
+  window.addEventListener('message', (e) => {
+    const d = parsed(e.data);
+    if (!d) return;
+    if (d.__dbTpl === 'get') { fetchConfig(); return; }
+    if (d.__dbTpl === 'save') {
+      const token = typeof d.token === 'string' ? d.token : '';
+      ipcRenderer.invoke('templates:set', Array.isArray(d.templates) ? d.templates : [])
+        .then((r) => {
+          window.postMessage(JSON.stringify({
+            __dbTplSaved: true,
+            token: token,
+            ok: !!(r && r.ok),
+            templates: (r && Array.isArray(r.templates)) ? r.templates : []
+          }), '*');
+        })
+        .catch((err) => {
+          window.postMessage(JSON.stringify({
+            __dbTplSaved: true,
+            token: token,
+            ok: false,
+            error: (err && err.message) ? err.message : String(err)
+          }), '*');
+        });
+    }
+  });
+
+  ipcRenderer.on('templates:config-changed', () => fetchConfig());
+
+  try {
+    const code = fs.readFileSync(file, 'utf-8');
+    webFrame.executeJavaScript(code)
+      .then(() => __diag('模板库注入 OK'))
+      .catch((e) => __diag('模板库注入失败: ' + (e && e.message)));
+  } catch (e) {
+    __diag('模板库读取失败: ' + (e && e.message));
+  }
+})();
+
+// ========== 待发送图片拖动换序（v4.2.9）==========
+// 纯页面能力：不经过 IPC。排序计算放在 attach-reorder-plan.js，注入时把函数
+// 一起带进页面主世界，页面脚本负责拖动交互和"删除 + 重新添加"。
+(function initAttachReorder() {
+  const { webFrame } = require('electron');
+  const fs = require('fs');
+  const path = require('path');
+
+  const file = path.join(__dirname, 'attach-reorder-inject.js');
+  if (!fs.existsSync(file)) {
+    __diag('图片换序: 找不到 attach-reorder-inject.js, 跳过');
+    return;
+  }
+  let planSrc = '';
+  try {
+    const plan = require('./attach-reorder-plan');
+    planSrc = 'window.__dbPlanReorder = (' + plan.planReorder.toString() + ');\n';
+  } catch (e) {
+    __diag('图片换序: 排序模块加载失败 ' + (e && e.message));
+    return;
+  }
+  try {
+    const code = fs.readFileSync(file, 'utf-8');
+    webFrame.executeJavaScript(planSrc + code)
+      .then(() => __diag('图片换序注入 OK'))
+      .catch((e) => __diag('图片换序注入失败: ' + (e && e.message)));
+  } catch (e) {
+    __diag('图片换序读取失败: ' + (e && e.message));
+  }
+})();

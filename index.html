@@ -63,13 +63,11 @@
     }
     /* 宽度跨阈值要换文案：先淡下去再换字再淡回来，别硬切 */
     .sidebar-header h1,
-    .btn-add,
-    .side-actions .btn-check {
+    .btn-add {
       transition: opacity .14s ease;
     }
     body.switching-text .sidebar-header h1,
-    body.switching-text .btn-add,
-    body.switching-text .side-actions .btn-check {
+    body.switching-text .btn-add {
       opacity: .3;
       transition-duration: .1s;
     }
@@ -83,31 +81,31 @@
     .btn-add:hover { background: #174ec0; }
     .btn-add:disabled { background: #b8b8be; cursor: wait; }
     .btn-add.is-manage { background: #1b57bd; }   /* 管理态复用这个位置，只换文案，颜色略深 */
-    .btn-check {
-      margin: 0 14px 8px; padding: 7px 0;
-      width: calc(100% - 28px);
-      display: flex; align-items: center; justify-content: center; gap: 4px;
-      background: #fff; color: #1d63d8;
-      border: 1px solid #c5d9f7; border-radius: 8px;
-      font-size: 12px; cursor: pointer;
+    /* 侧栏顶部：搜索 / 分享链接并排；添加 / 管理并排 */
+    .side-quick { display: flex; gap: 6px; margin: 12px 14px 8px; }
+    .side-quick .btn-search-entry {
+      flex: 1 1 0; min-width: 0; margin: 0; padding: 7px 8px;
+      justify-content: center;
     }
-    .btn-check:hover { background: #f2f7ff; }
-    .btn-check:disabled { color: #b8b8be; border-color: #e3e3e8; background: #fafafa; cursor: wait; }
-    /* 检测 + 管理并排；管理态下隐藏添加入口、显示批量操作条 */
+    .side-quick .se-text { flex: 0 1 auto; text-align: center; }
+    .side-quick .se-kbd { display: none; }
+    body[data-sidebar-tight] .side-quick .se-icon { display: none; }
     .side-actions { display: flex; gap: 6px; margin: 0 14px 8px; }
-    .side-actions .btn-check,
+    .side-actions .btn-add {
+      flex: 2 1 0; min-width: 0; margin: 0; padding: 8px 6px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      order: 1;
+    }
+    .side-actions .btn-add.is-manage { flex: 2 1 0; }
     .side-actions .btn-manage {
       flex: 1 1 0; min-width: 0; margin: 0; padding: 7px 0; width: auto;
       display: flex; align-items: center; justify-content: center; gap: 4px;
       background: #fff; color: #1d63d8; border: 1px solid #c5d9f7; border-radius: 8px;
       font-size: 12px; cursor: pointer; font-family: inherit; white-space: nowrap;
       overflow: hidden; text-overflow: ellipsis;
+      order: 2;
     }
-    .side-actions .btn-check:hover:not(:disabled),
     .side-actions .btn-manage:hover { background: #f2f7ff; }
-    .side-actions .btn-manage.on { background: #1d63d8; border-color: #1d63d8; color: #fff; }
-    .side-actions .btn-manage.on:hover { background: #174ec0; }
-    .side-actions .btn-check[hidden],
     .side-actions .btn-manage[hidden] { display: none; }
     /* 管理态不新增行：整宽主按钮换成「完成」，这一行换成「全选 / 删除」，
        两个状态占同样的位置和高度，切换时页面不会上下跳 */
@@ -115,8 +113,12 @@
       padding: 7px 0; font-size: 12px; line-height: 17px; cursor: pointer;
       border: 1px solid #c5d9f7; background: #fff; color: #3b6fd4;
       border-radius: 8px; font-family: inherit; white-space: nowrap;
-      flex: 1 1 0; min-width: 0;
+      flex: 1 1 0; min-width: 0; order: 3;
     }
+    /* 管理态：全选/删除在左，「完成」在右且占两格宽，避免文字被挤成省略号 */
+    .side-actions.managing #mgrAll { order: 1; }
+    .side-actions.managing #mgrDel { order: 2; }
+    .side-actions.managing #btnAdd { order: 3; }
     .side-actions .mgr-btn[hidden] { display: none; }
     .mgr-btn:hover:not(:disabled) { background: #e6f0ff; }
     .mgr-btn:disabled { opacity: .45; cursor: default; }
@@ -135,6 +137,19 @@
     .se-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .se-kbd { flex: 0 0 auto; font-size: 10px; color: #9aa1ad; }
     body[data-sidebar-narrow] .se-kbd { display: none; }
+    /* 打开分享链接弹窗 */
+    .link-modal { width: 460px; }
+    .link-input {
+      width: 100%; box-sizing: border-box; padding: 9px 11px;
+      border: 1px solid #d8d8dd; border-radius: 8px;
+      font: inherit; font-size: 13px; color: #1d1d1f; outline: none;
+      user-select: text;
+    }
+    .link-input:focus { border-color: #1d63d8; }
+    .link-err { margin: 8px 0 0; font-size: 11.5px; color: #b3261e; line-height: 1.5; }
+    .link-err[hidden] { display: none; }
+    #linkMask .modal-foot { justify-content: flex-end; }
+    #linkMask .modal-foot .mbtn { flex: 0 0 96px; }
     /* 聚合搜索面板 */
     /* 面板放宽到 780（小窗口按 92vw 收），信息一屏看得更多 */
     /* 必须写成 .modal.search-modal：.modal 的 380px 在后面定义，单类会被它盖掉 */
@@ -425,6 +440,10 @@
       width: 380px; background: #fff; border-radius: 12px;
       box-shadow: 0 12px 40px rgba(0,0,0,.22); overflow: hidden;
     }
+    /* 更新说明和进度比普通弹窗长，单独放宽 */
+    #updMask .modal { width: min(560px, 92vw); max-height: 90vh; display: flex; flex-direction: column; }
+    #updMask .modal-body { overflow-y: auto; }
+    #updMask .modal-head, #updMask .modal-foot { flex: 0 0 auto; }
     .modal-head {
       display: flex; align-items: center; justify-content: space-between;
       padding: 13px 16px; border-bottom: 1px solid #eeeef2;
@@ -449,6 +468,28 @@
     .upd-bar i { display: block; height: 100%; width: 0; background: #1d63d8; transition: width .2s; }
     .upd-msg { margin-top: 8px; font-size: 11px; color: #86868b; min-height: 17px; line-height: 1.5; }
     .upd-msg.err { color: #b3261e; }
+    .upd-local-row { align-items: center; }
+    .upd-local-row .mbtn { flex: 0 0 auto; padding: 5px 10px; font-size: 11px; }
+    .upd-local {
+      margin-top: 8px; padding: 9px 10px; background: #f7f7f9; border-radius: 8px;
+      font-size: 11px; color: #515154;
+    }
+    .upd-local[hidden] { display: none; }
+    .upd-local-meta { white-space: pre-line; line-height: 1.6; }
+    .upd-local-meta.warn { color: #b3261e; }
+    .upd-local-sha {
+      margin-top: 4px; font-family: ui-monospace, Consolas, monospace;
+      font-size: 10px; color: #86868b; word-break: break-all; user-select: text;
+    }
+    .upd-local-check {
+      display: flex; align-items: flex-start; gap: 6px; margin-top: 8px;
+      color: #b3261e; cursor: pointer; line-height: 1.5;
+    }
+    .upd-local-check[hidden] { display: none; }
+    .upd-local-check input { margin: 1px 0 0; flex: 0 0 auto; }
+    .upd-local-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+    .upd-local-actions .mbtn { flex: 0 0 auto; padding: 6px 14px; }
+    .upd-local-actions .mbtn[hidden] { display: none; }
     .modal-foot { display: flex; gap: 8px; padding: 12px 16px 14px; }
     .mbtn {
       flex: 1; padding: 8px 0; border-radius: 8px; font-size: 12px; cursor: pointer;
@@ -511,10 +552,49 @@
     }
     .set-select[disabled], .set-input[disabled] { background: #f2f2f5; }
     .set-input[hidden] { display: none; }
-    /* 格式选择让设置弹窗变高，沿用批量发送弹窗那套限高 + body 滚动 */
-    #setMask .modal { max-height: 92vh; display: flex; flex-direction: column; }
-    #setMask .modal-body { overflow-y: auto; }
+    /* 设置弹窗：宽版两栏卡片，避免所有选项排成一条长条 */
+    #setMask .modal { width: min(860px, 92vw); max-height: 92vh; display: flex; flex-direction: column; }
+    #setMask .modal-body { overflow-y: auto; padding: 14px 16px 16px; }
     #setMask .modal-head, #setMask .modal-foot { flex: 0 0 auto; }
+    #setMask .modal-foot { justify-content: space-between; }
+    #setMask .modal-foot .mbtn { flex: 0 0 112px; }
+    .set-grid {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 14px; align-items: start;
+    }
+    .set-col { min-width: 0; }
+    .set-card {
+      border: 1px solid #ebebf0; border-radius: 10px;
+      background: #fff; padding: 14px;
+    }
+    .set-col > .set-card + .set-card { margin-top: 14px; }
+    .set-card-title {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 12px;
+      font-size: 13px; font-weight: 600; color: #1d1d1f;
+    }
+    .set-card-title .mbtn { flex: 0 0 auto; padding: 4px 10px; font-size: 11px; }
+    .set-card .set-check { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f0f0f4; }
+    .set-card .set-check.only { margin-top: 0; padding-top: 0; border-top: 0; }
+    @media (max-width: 760px) {
+      #setMask .modal { width: 94vw; }
+      .set-grid { grid-template-columns: 1fr; }
+    }
+    /* v4.2.9: 输入框模板库 */
+    .tpl-list { margin-top: 8px; max-height: 300px; overflow-y: auto; border: 1px solid #ebebf0; border-radius: 8px; background: #fafafb; }
+    .tpl-item { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-bottom: 1px solid #eeeef2; cursor: pointer; }
+    .tpl-item:last-child { border-bottom: 0; }
+    .tpl-item:hover { background: #f2f2f7; }
+    .tpl-item-main { flex: 1; min-width: 0; }
+    .tpl-item-title { font-size: 12px; color: #1d1d1f; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tpl-item-preview { margin-top: 2px; font-size: 11px; color: #86868b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tpl-del { border: 0; background: transparent; color: #b3261e; font-size: 11px; cursor: pointer; padding: 3px 4px; }
+    .tpl-empty { padding: 14px; text-align: center; font-size: 11px; color: #86868b; }
+    .tpl-editor { margin-top: 9px; padding: 10px; border: 1px solid #dcdce3; border-radius: 8px; background: #fff; }
+    .tpl-editor .set-input { margin-top: 6px; }
+    .tpl-body { min-height: 76px; resize: vertical; line-height: 1.55; }
+    .tpl-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+    .tpl-hint { margin: 6px 0 0; font-size: 11px; color: #86868b; line-height: 1.6; }
   
   /* 批量发送弹窗 */
   /* 账号列表：两列卡片。同样高度能多看一倍，账号少时还会自动收缩不撑高 */
@@ -648,14 +728,19 @@
         <button class="app-menu-btn" id="btnAppMenu" type="button" title="应用菜单（按 Alt 也可打开原生菜单）">☰</button>
       </div>
     </div>
-    <button class="btn-search-entry" id="btnSearch" title="搜索所有账号的消息（Ctrl+Shift+F）">
-      <span class="se-icon">🔍</span>
-      <span class="se-text" id="btnSearchText">搜索所有账号消息</span>
-      <span class="se-kbd">Ctrl+Shift+F</span>
-    </button>
-    <button class="btn-add" id="btnAdd">＋ 添加账号（在右侧页面直接扫码）</button>
+    <div class="side-quick">
+      <button class="btn-search-entry" id="btnSearch" title="搜索所有账号的消息（Ctrl+Shift+F）">
+        <span class="se-icon">🔍</span>
+        <span class="se-text" id="btnSearchText">搜索消息</span>
+        <span class="se-kbd">Ctrl+Shift+F</span>
+      </button>
+      <button class="btn-search-entry" id="btnLink" title="在当前账号里打开豆包分享链接，并自动点「和豆包继续聊」">
+        <span class="se-icon">🔗</span>
+        <span class="se-text">分享链接</span>
+      </button>
+    </div>
     <div class="side-actions">
-      <button class="btn-check" id="btnCheckAll" title="逐个检查所有账号的登录凭证，自动修正侧栏在线状态">⟳ 检测账号</button>
+      <button class="btn-add" id="btnAdd" title="添加账号：在右侧页面直接扫码登录">＋ 添加账号</button>
       <button class="btn-manage" id="btnManage" title="管理账号：多选批量删除、拖动调整上下顺序">☰ 管理</button>
       <button type="button" class="mgr-btn" id="mgrAll" hidden>全选</button>
       <button type="button" class="mgr-btn danger" id="mgrDel" hidden disabled>删除</button>
@@ -692,6 +777,21 @@
         <div class="upd-notes" id="updNotes" hidden></div>
         <div class="upd-bar" id="updBarWrap" hidden><i id="updBar"></i></div>
         <div class="upd-msg" id="updMsg"></div>
+        <div class="upd-row upd-local-row">
+          <span>本地更新包</span>
+          <button class="mbtn" id="updLocalPick">选择…</button>
+        </div>
+        <div class="upd-local" id="updLocalBox" hidden>
+          <div class="upd-local-meta" id="updLocalMeta"></div>
+          <div class="upd-local-sha" id="updLocalSha"></div>
+          <label class="upd-local-check" id="updLocalDownWrap" hidden>
+            <input type="checkbox" id="updLocalAllowDown">
+            <span>允许降级安装（会先备份当前版本，失败自动恢复）</span>
+          </label>
+          <div class="upd-local-actions">
+            <button class="mbtn" id="updLocalApply" hidden>安装本地包</button>
+          </div>
+        </div>
       </div>
       <div class="modal-foot">
         <button class="mbtn" id="updSource">更新源</button>
@@ -713,27 +813,59 @@
       </div>
       <div class="modal-body">
         <div class="set-warn" id="setWarn" hidden></div>
-        <div class="set-label">下载保存位置</div>
-        <div class="set-path">
-          <input id="setDlPath" readonly title="当前下载目录">
-          <button class="mbtn" id="setBrowse">浏览…</button>
+        <div class="set-grid">
+          <div class="set-col">
+            <div class="set-card">
+              <div class="set-card-title">下载</div>
+              <div class="set-label">下载保存位置</div>
+              <div class="set-path">
+                <input id="setDlPath" readonly title="当前下载目录">
+                <button class="mbtn" id="setBrowse">浏览…</button>
+              </div>
+              <p class="set-hint" id="setDlHint">所有账号下载的文件都直接存进这个文件夹，不再新建子文件夹。<br>留空则使用系统「下载」文件夹。</p>
+              <label class="set-check">
+                <input type="checkbox" id="setDownloadRename">
+                <span>下载的文件<b>按所选格式自动命名</b>（不勾选则保留原文件名）</span>
+              </label>
+              <div class="set-rename" id="setRenameBox">
+                <div class="set-label">命名格式</div>
+                <select id="setRenameFormat" class="set-select"></select>
+                <input id="setRenameCustom" class="set-input" hidden placeholder="例：{账号}-{点日期}-{文件名}">
+                <p class="set-hint">可用占位符：<code>{账号}</code> <code>{日期}</code> <code>{点日期}</code> <code>{时间}</code> <code>{文件名}</code>（含扩展名，不用再写）。</p>
+                <div class="set-preview" id="setRenamePreview">预览：—</div>
+              </div>
+            </div>
+          </div>
+          <div class="set-col">
+            <div class="set-card">
+              <div class="set-card-title">关闭行为</div>
+              <label class="set-check only">
+                <input type="checkbox" id="setCloseExit">
+                <span>点右上角关闭时<b>直接退出程序</b>（不勾选则最小化到托盘）</span>
+              </label>
+            </div>
+            <div class="set-card">
+              <div class="set-card-title">
+                <span>输入框模板库</span>
+                <button type="button" class="mbtn" id="setTplAdd">新增模板</button>
+              </div>
+              <label class="set-check only">
+                <input type="checkbox" id="setTplEnabled">
+                <span>启用输入框模板小图标（点击豆包输入框后出现在左侧，模板全局共用，保存后生效）</span>
+              </label>
+              <div class="tpl-list" id="setTplList"></div>
+              <div class="tpl-editor" id="setTplEditor" hidden>
+                <input class="set-input" id="setTplTitle" maxlength="80" placeholder="模板名称，例如：视频提示词 · 白色柜体">
+                <textarea class="set-input tpl-body" id="setTplBody" maxlength="20000" placeholder="模板内容，可以包含换行；插入时会放在输入框光标处"></textarea>
+                <div class="tpl-actions">
+                  <button type="button" class="mbtn" id="setTplCancel">取消</button>
+                  <button type="button" class="mbtn primary" id="setTplSave">保存模板</button>
+                </div>
+              </div>
+              <p class="tpl-hint">模板只保存在本机 <code>userdata\templates.json</code>，不上传云端。输入框左侧图标只在你点进输入框时出现。</p>
+            </div>
+          </div>
         </div>
-        <p class="set-hint" id="setDlHint">所有账号下载的文件都直接存进这个文件夹，不再新建子文件夹。<br>留空则使用系统「下载」文件夹。</p>
-        <label class="set-check">
-          <input type="checkbox" id="setDownloadRename">
-          <span>下载的文件<b>按所选格式自动命名</b>（不勾选则保留原文件名）</span>
-        </label>
-        <div class="set-rename" id="setRenameBox">
-          <div class="set-label">命名格式</div>
-          <select id="setRenameFormat" class="set-select"></select>
-          <input id="setRenameCustom" class="set-input" hidden placeholder="例：{账号}-{点日期}-{文件名}">
-          <p class="set-hint">可用占位符：<code>{账号}</code> <code>{日期}</code> <code>{点日期}</code> <code>{时间}</code> <code>{文件名}</code>（含扩展名，不用再写）。</p>
-          <div class="set-preview" id="setRenamePreview">预览：—</div>
-        </div>
-        <label class="set-check">
-          <input type="checkbox" id="setCloseExit">
-          <span>点右上角关闭时<b>直接退出程序</b>（不勾选则最小化到托盘）</span>
-        </label>
       </div>
       <div class="modal-foot">
         <button class="mbtn" id="setReset">恢复默认</button>
@@ -743,6 +875,27 @@
   
   
 </div>
+
+  <!-- 打开分享链接（在当前账号里打开，自动点「和豆包继续聊」） -->
+  <div class="mask" id="linkMask" hidden tabindex="-1">
+    <div class="modal link-modal">
+      <div class="modal-head">
+        <span>打开分享链接</span>
+        <button class="modal-x" id="linkClose" title="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="set-label">豆包分享链接</div>
+        <input id="linkInput" class="link-input" type="text" spellcheck="false" autocomplete="off"
+               placeholder="https://www.doubao.com/thread/...">
+        <p class="set-hint" id="linkHint">链接会在当前账号里打开；分享页出现「和豆包继续聊」时会自动点一下。</p>
+        <p class="link-err" id="linkErr" hidden></p>
+      </div>
+      <div class="modal-foot">
+        <button class="mbtn" id="linkCancel">取消</button>
+        <button class="mbtn primary" id="linkGo">打开</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 批量发送（同一段话发到多个账号） -->
   <div class="mask" id="bcMask" hidden tabindex="-1">

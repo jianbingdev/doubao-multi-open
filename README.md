@@ -5,7 +5,7 @@
 > **一个窗口，管住所有豆包账号。**
 > 每个账号一条独立会话、一条常驻页面，切号只是把页面显示出来 —— 毫秒级、不重载、不丢对话。
 
-[![version](https://img.shields.io/badge/version-4.2.8-blue?style=flat-square)](../../releases)
+[![version](https://img.shields.io/badge/version-4.3.0-blue?style=flat-square)](../../releases)
 [![platform](https://img.shields.io/badge/platform-Windows-lightgrey?style=flat-square)](#下载即用)
 [![license](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 ![search](https://img.shields.io/badge/聚合搜索-✓-blue?style=flat-square)
@@ -26,7 +26,7 @@
 
 <div align="center">
 
-### [第一次安装：下载 4.2 完整安装包（143 MB）](https://github.com/jianbingdev/doubao-multi-open/releases/download/v4.2/DoubaoMultiOpen-v4.2-windows-portable.zip)
+### [第一次安装：下载 4.3 完整安装包（143 MB）](https://github.com/jianbingdev/doubao-multi-open/releases/download/v4.3.0/DoubaoMultiOpen-v4.3.0-windows-portable.zip)
 
 **这一版只有几百 KB 的核心包，不能直接当首次安装包用。**
 第一次装请先下完整包；已经装过旧版的，在软件里点版本号更新即可，不用下载。
@@ -59,6 +59,9 @@
 输入一个词，所有账号同时搜，结果按账号分组列出。点某一条直接切到那个账号、
 打开那条消息并高亮。深处的消息也不用一页页翻：找不到时自动换几个更精确的词浅试，
 还不行就回原词深翻，翻到为止。
+
+输入法还在选拼音时不会触发搜索；按回车会立即搜索并记入「最近」。
+自动搜索要等结果回来、并且你停下来不再输入，才会写进最近搜索，半截词不会留在下面。
 
 搜过的词可以存在本地（开关默认关）。再搜同一个词时先把缓存结果摆出来、每条标「缓存」，
 实时搜索继续在后台跑，新消息照样补进来 —— 历史秒出，新消息不漏。支持按时间筛选（近 1 个月 / 近 3 个月 / 自选）。
@@ -116,6 +119,11 @@
 **增量更新**：升级只下载**核心包（几百 KB）**，只替换 `resources\app\` 里的程序文件，
 不碰 Electron 运行时，几秒钟完成。`userdata\`（登录态）、`downloads\`、`profiles\` 一律不动 ——
 升级完不用重新扫码，生成的视频图片都还在。
+
+**手动更新包**：更新弹窗里也可以点「选择…」，直接选一个已经下载好的 `zip`（核心包或完整包）。
+程序会先检查包内 `package.json` 的版本和包类型，再显示 SHA-256；版本低于当前版本时需要主动勾选
+「允许降级安装」。安装前会把当前 `resources\app\` 备份到 `userdata\_update\backup\`，替换失败会自动恢复。
+只建议安装来自本项目 Release 或可信来源的包。
 
 ### 双击就地改名
 
@@ -226,14 +234,14 @@ cd node_modules/electron && node install.js
 
 ```json
 {
-  "version": "4.2.7",
+  "version": "4.3.0",
   "notes": "- 本次更新内容\n- 第二条",
   "core": {
-    "url": "https://你的域名/app-4.2.7-core.zip",
+    "url": "https://你的域名/app-4.3.0-core.zip",
     "size": 485732,
     "sha256": "可选，填了就校验，不匹配会中止"
   },
-  "url": "https://你的域名/app-4.2.7-full.zip"
+  "url": "https://你的域名/app-4.3.0-full.zip"
 }
 ```
 
@@ -255,10 +263,10 @@ cd node_modules/electron && node install.js
 
 ```bat
 set GH_TOKEN=ghp_xxx
-node _release\release.js 4.2.7 --core-only --full-from 4.2
+node _release\release.js 4.3.0 --core-only --full-from 4.3.0
 ```
 
-首次执行会生成 `_release\notes\v4.2.7.md`，填好更新说明后重跑即可。
+首次执行会生成 `_release\notes\v4.3.0.md`，填好更新说明后重跑即可。
 加 `--dry-run` 只做本地构建和打包、不上传；`--skip-build` 复用上次构建产物。
 
 > **tag 必须与版本号一致**（脚本已保证）；版本号必须递增，客户端只认「远端 > 本地」；
@@ -278,6 +286,9 @@ doubao-multi-open\
 ├─ clip-clipboard.js     文件 + 文字混合写剪贴板(PowerShell 脚本,可单测)
 ├─ gen-state.js          生成状态文案判定: 后台任务/完成/失败(可单测)
 ├─ reclaim-plan.js       自动内存回收: 只挑长时间没用的账号(可单测)
+├─ refresh-plan.js       定时刷新: 只刷到期且没人用的账号(可单测)
+├─ template-store.js     输入框模板库: 数据清洗(可单测)
+├─ template-picker-inject.js 豆包输入框旁的模板图标/面板
 ├─ download-name.js      下载自动命名(纯函数,可单测)
 ├─ account-order.js      账号排序(纯函数,可单测)
 ├─ preload.js            IPC 安全桥(主窗口)

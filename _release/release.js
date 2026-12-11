@@ -171,7 +171,7 @@ function bumpVersion(ver) {
 }
 
 // ---------- 构建便携版 ----------
-const APP_FILES = ['main.js', 'download-name.js', 'account-order.js', 'page-search.js', 'search-cache.js', 'clip-store.js', 'clip-clipboard.js', 'gen-state.js', 'reclaim-plan.js', 'preload.js', 'member-preload.js', 'image-picker-inject.js', 'index.html', 'renderer.js', 'app.ico', 'README.md', 'LICENSE'];
+const APP_FILES = ['main.js', 'download-name.js', 'account-order.js', 'page-search.js', 'search-cache.js', 'clip-store.js', 'clip-clipboard.js', 'gen-state.js', 'reclaim-plan.js', 'refresh-plan.js', 'template-store.js', 'template-picker-inject.js', 'attach-reorder-plan.js', 'attach-reorder-inject.js', 'share-link.js', 'local-update.js', 'preload.js', 'member-preload.js', 'image-picker-inject.js', 'index.html', 'renderer.js', 'app.ico', 'README.md', 'LICENSE'];
 
 // 清空/删除一个目录。
 // 不能用 fs.rmSync(recursive): 本机安全策略对"单次删除超过 50 个文件"会直接拒绝,
@@ -432,7 +432,9 @@ function zipPortable(srcDir, ver) {
       } catch (e) {}
     }
   }
-  return compress(srcDir, zip, '完整便携版');
+  // 必须传目录 + '\*'：否则 Compress-Archive 会把 v<版本> 这层目录也打进 zip，
+  // 用户解压后看到的是一个文件夹，而不是 exe + resources。
+  return compress(path.join(srcDir, '*'), zip, '完整便携版');
 }
 
 // 精简版 package.json: 只保留运行必需字段
@@ -609,7 +611,12 @@ function fullNotes(ver, body) {
         `装好后点「检查更新」就升上来了`
       : `> - **第一次安装 / 想重新装一份干净的** → 这一版没带完整包，` +
         `请到 Releases 列表里找带 \`-windows-portable.zip\` 的版本下载，装好后点「检查更新」就升上来了`;
+    // 首次安装的完整包入口放在正文最顶部、居中加粗，别只埋在 Important 的第三条里
+    const fullTop = FULL_FROM
+      ? `<div align="center">\n\n### [第一次安装：下载 ${FULL_FROM} 完整安装包（约 143 MB）](https://github.com/${OWNER}/${REPO}/releases/download/v${FULL_FROM}/DoubaoMultiOpen-v${FULL_FROM}-windows-portable.zip)\n\n**这一版只有几百 KB 的核心包，不能直接当首次安装包用。**\n第一次装请先下完整包；已经装过旧版的，在软件里点版本号更新即可，不用下载。\n\n</div>\n\n---\n\n`
+      : `<div align="center">\n\n**第一次安装请先下载完整安装包；这一版只有几百 KB 的核心包，不能直接用。**\n\n</div>\n\n---\n\n`;
     return [
+      fullTop,
       `> [!IMPORTANT]`,
       `> **这一版只有核心包**（增量更新，几百 KB）`,
       `> - 已经装了旧版的 → 打开软件点侧栏版本徽标 → 检查更新，只会拉 \`${core}\`，`,
@@ -630,6 +637,16 @@ function fullNotes(ver, body) {
   }
 
   return [
+    `<div align="center">`,
+    '',
+    `### [第一次安装：下载 v${ver} 完整安装包（约 144 MB）](https://github.com/${OWNER}/${REPO}/releases/download/${TAG}/${asset})`,
+    '',
+    `**已经装过旧版的不用手动下载**：打开软件点侧栏版本徽标 → 检查更新，只会拉几百 KB 的核心包。`,
+    '',
+    `</div>`,
+    '',
+    '---',
+    '',
     `> [!IMPORTANT]`,
     `> **该下载哪个？**`,
     `> - 已经装了旧版的 → **不用手动下载**。打开软件点侧栏顶部版本徽标 → 检查更新，`,
@@ -642,15 +659,10 @@ function fullNotes(ver, body) {
     '',
     `## 豆包多开管理器 v${ver}`,
     '',
-    `**从这一版开始改成增量更新**：检查更新只下载核心包（约 200 KB），`,
-    `只覆盖 \`resources\\app\` 里的程序文件，不碰 Electron 运行时、不碰 \`userdata\`。`,
-    `以后每次升级都是几秒钟的事。`,
-    '',
     body,
     '',
     '---',
     `完整便携版：解压到任意目录（**别放 Program Files**），双击 \`启动豆包多开.bat\`。`,
-    `旧版用户（v4.0 及更早）：检查更新会先下一次完整包完成过渡，之后就走增量了。`,
     `更新只覆盖程序文件，跳过 \`userdata\` / \`downloads\` / \`profiles\`，登录态不会丢。`
   ].join('\n');
 }
@@ -658,7 +670,7 @@ function fullNotes(ver, body) {
 // ---------- 推源码 ----------
 // 推送到 main 的文件清单。注意 app.ico 是二进制, 走 blob API 时用 base64。
 // v4.2: 补 app.ico(之前漏了, 换图标后源码里还是旧的) 和发版脚本本身。
-const SRC_FILES = ['main.js', 'download-name.js', 'account-order.js', 'page-search.js', 'search-cache.js', 'clip-store.js', 'clip-clipboard.js', 'gen-state.js', 'reclaim-plan.js', 'preload.js', 'member-preload.js', 'image-picker-inject.js', 'index.html', 'renderer.js', 'package.json', 'package-lock.json', 'README.md', 'app.ico', '_release/release.js'];
+const SRC_FILES = ['main.js', 'download-name.js', 'account-order.js', 'page-search.js', 'search-cache.js', 'clip-store.js', 'clip-clipboard.js', 'gen-state.js', 'reclaim-plan.js', 'refresh-plan.js', 'template-store.js', 'template-picker-inject.js', 'attach-reorder-plan.js', 'attach-reorder-inject.js', 'share-link.js', 'local-update.js', 'preload.js', 'member-preload.js', 'image-picker-inject.js', 'index.html', 'renderer.js', 'package.json', 'package-lock.json', 'README.md', 'RELEASES-HISTORY.md', 'app.ico', '_release/release.js'];
 // 本次的更新说明也要带上(文件名随版本号变, 在 pushSource 里动态补)
 
 async function pushSource(ver, notesBody) {

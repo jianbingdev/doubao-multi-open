@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('api', {
   appReclaim: () => ipcRenderer.invoke('app:reclaim'),
   prefsGet: () => ipcRenderer.invoke('prefs:get'),
   prefsSet: (patch) => ipcRenderer.invoke('prefs:set', patch),
+  templatesGet: () => ipcRenderer.invoke('templates:get'),
+  templatesSet: (list) => ipcRenderer.invoke('templates:set', list),
   openDownloads: () => ipcRenderer.invoke('downloads:openFolder'),
   // 下载路径设置(v4.2)
   chooseDownloadDir: () => ipcRenderer.invoke('downloads:choose'),
@@ -47,7 +49,12 @@ contextBridge.exposeInMainWorld('api', {
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateDownload: () => ipcRenderer.invoke('update:download'),
   updateApply: () => ipcRenderer.invoke('update:apply'),
+  updatePickLocal: () => ipcRenderer.invoke('update:pickLocal'),
+  updateApplyLocal: (opts) => ipcRenderer.invoke('update:applyLocal', opts),
+  updateClearLocal: () => ipcRenderer.invoke('update:clearLocal'),
   updateSetSource: (url) => ipcRenderer.invoke('update:setSource', url),
+  // 在当前账号里打开豆包分享链接（主进程只放行 doubao.com 的 /thread/ 或 /chat/）
+  linkOpen: (url, accountId) => ipcRenderer.invoke('link:open', url, accountId),
   // 弹窗开关: 让主进程临时隐藏账号视图, 否则原生 WebContentsView 会盖住界面弹窗
   uiModal: (open, id) => ipcRenderer.invoke('ui:modal', open, id),
   // 侧栏宽度（拖动时每帧发，松手带 persist=true 落盘）
